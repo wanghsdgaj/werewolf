@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>五人行 · 狼人杀</title>
+<style>
+  :root{
+    --bg:#0d1117; --card:#161d26; --card2:#1d2733; --line:#2a3543;
+    --txt:#e8eef6; --dim:#8b9bb0; --accent:#e8622c; --gold:#f0b429;
+    --wolf:#c0392b; --good:#2e86c1; --ok:#27ae60;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    padding:14px 14px calc(24px + env(safe-area-inset-bottom));min-height:100vh;}
+  h1{font-size:20px;margin:6px 0 2px;text-align:center;letter-spacing:1px;}
+  .sub{text-align:center;color:var(--dim);font-size:12px;margin-bottom:14px;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;}
+  .btn{display:block;width:100%;padding:14px;border-radius:12px;border:none;
+    background:var(--accent);color:#fff;font-size:16px;font-weight:600;margin-top:10px;}
+  .btn:active{opacity:.85;}
+  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);}
+  .btn.small{padding:10px;font-size:14px;}
+  .btn:disabled{opacity:.4;}
+  input{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);
+    background:var(--card2);color:var(--txt);font-size:16px;outline:none;margin-top:8px;}
+  .row{display:flex;gap:8px;}
+  .row>*{flex:1;}
+  .pill{display:inline-block;padding:3px 9px;border-radius:20px;font-size:12px;
+    background:var(--card2);color:var(--dim);}
+  .pill.on{background:var(--accent);color:#fff;}
+  .plist{display:flex;flex-direction:column;gap:8px;margin-top:8px;}
+  .pitem{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:12px;
+    background:var(--card2);border:1px solid transparent;}
+  .pitem.dead{opacity:.45;}
+  .pitem .nm{flex:1;font-size:15px;}
+  .pitem .tag{font-size:11px;color:var(--dim);}
+  .pitem.me{border-color:var(--accent);}
+  .pitem.pick{border-color:var(--gold);background:#2a2415;}
+  .rolebox{border-radius:16px;padding:22px 16px;text-align:center;cursor:pointer;
+    user-select:none;transition:.15s;}
+  .rolebox.hidden{background:var(--card2);border:2px dashed var(--line);}
+  .rolebox.wolf{background:linear-gradient(160deg,#3a1717,#1b0e0e);border:2px solid var(--wolf);}
+  .rolebox.good{background:linear-gradient(160deg,#0f2436,#0d1620);border:2px solid var(--good);}
+  .rolebox .rn{font-size:30px;font-weight:800;letter-spacing:3px;}
+  .rolebox .rd{font-size:13px;color:var(--dim);margin-top:10px;line-height:1.6;}
+  .log{max-height:150px;overflow-y:auto;font-size:12.5px;color:var(--dim);line-height:1.7;}
+  .log div{padding:2px 0;border-bottom:1px dashed #1f2833;}
+  .phase{text-align:center;font-size:13px;color:var(--gold);margin-bottom:10px;letter-spacing:1px;}
+  .big{text-align:center;font-size:15px;line-height:1.8;margin:6px 0;}
+  .cnt{display:flex;align-items:center;justify-content:space-between;padding:9px 0;
+    border-bottom:1px solid var(--line);font-size:15px;}
+  .cnt .step{display:flex;align-items:center;gap:12px;}
+  .step button{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);
+    background:var(--card2);color:var(--txt);font-size:18px;line-height:1;}
+  .warn{color:#ffb4a2;font-size:13px;text-align:center;margin-top:8px;}
+  .ok{color:var(--ok);font-size:13px;text-align:center;margin-top:8px;}
+  .hidden{display:none !important;}
+</style>
+</head>
+<body>
+
+<div id="view"></div>
+
+<script>
+const PHASE_TEXT = {
+  lobby:"等待开始", reveal:"查看身份", night_wolf:"天黑请闭眼 · 狼人行动",
+  night_seer:"预言家查验", night_witch:"女巫行动", day_announce:"天亮了",
+  day_discuss:"白天发言", day_vote:"投票", gameover:"本局结束"
+};
+
+let S = { room:"", pid:"", name:"", state:null, pick:null, err:"", tick:null, reveal:false };
+
+const el = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function save(){ localStorage.setItem("ww", JSON.stringify({room:S.room,pid:S.pid,name:S.name})); }
+function load(){ try{ const o = JSON.parse(localStorage.getItem("ww")||"{}");
+  if(o.room){S.room=o.room;S.pid=o.pid;S.name=o.name;} }catch(e){} }
+
+async function api(path, body){
+  const r = await fetch(path, {method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(body)});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok){ throw new Error(j.error||"请求失败"); }
+  return j;
+}
+
+async function join(){
+  const room = (el("room").value||"").trim().toUpperCase();
+  const name = (el("name").value||"").trim();
+  if(room.length<3) return showErr("房间码至少 3 位");
+  if(!name) return showErr("填个名字");
+  try{
+    const j = await api("/api/join", {room, name});
+    S.room = j.room; S.pid = j.pid; S.name = name; save(); startPoll();
+  }catch(e){ showErr(e.message); }
+}
+
+function showErr(m){ S.err = m; render(); }
+
+function startPoll(){
+  if(S.tick) clearInterval(S.tick);
+  poll(); S.tick = setInterval(poll, 900);
+}
+
+async function poll(){
+  if(!S.room || !S.pid) return;
+  try{
+    const r = await fetch(`/api/state?room=${encodeURIComponent(S.room)}&pid=${encodeURIComponent(S.pid)}`);
+    const j = await r.json();
+    if(!r.ok){ throw new Error(j.error||"房间不存在"); }
+    const prev = S.state && S.state.phase;
+    S.state = j.state;
+    if(prev !== S.state.phase){ S.pick = null; S.reveal = false; S.err = ""; }
+    render();
+  }catch(e){
+    S.err = e.message; render();
+  }
+}
+
+async function act(action, payload){
+  S.err = "";
+  try{ await api("/api/action", {room:S.room, pid:S.pid, action, payload:payload||{}}); await poll(); }
+  catch(e){ S.err = e.message; render(); }
+}
+
+/* ---------------- 渲染 ---------------- */
+function render(){
+  const v = el("view");
+  if(!S.room || !S.state){ v.innerHTML = joinView(); return; }
+
+  const st = S.state, you = st.you, ph = st.phase;
+  let html = "";
+  html += `<h1>五人行 · 狼人杀</h1>
+    <div class="sub">房间 <b style="color:var(--gold)">${esc(st.code)}</b> ·
+    第 ${st.round} 轮 · ${esc(PHASE_TEXT[ph]||ph)}</div>`;
+
+  // 我的身份卡（发牌后一直显示，可点按查看）
+  if(you && you.role && ph!=="lobby"){
+    html += roleCard(you, st);
+  }
+
+  // 主体
+  if(ph==="lobby")        html += lobbyView(st, you);
+  else if(ph==="reveal")  html += revealView(st, you);
+  else if(ph==="night_wolf")   html += wolfView(st, you);
+  else if(ph==="night_seer")   html += seerView(st, you);
+  else if(ph==="night_witch")  html += witchView(st, you);
+  else if(ph==="day_announce") html += announceView(st, you);
+  else if(ph==="day_discuss")  html += discussView(st, you);
+  else if(ph==="day_vote")     html += voteView(st, you);
+  else if(ph==="gameover")     html += overView(st, you);
+
+  if(S.err) html += `<div class="warn">${esc(S.err)}</div>`;
+
+  // 玩家列表（夜里不显示身份，只显示存活）
+  if(ph!=="lobby" && ph!=="gameover"){
+    html += `<div class="card"><div style="font-size:13px;color:var(--dim);margin-bottom:6px">玩家</div><div class="plist">`;
+    st.players.forEach(p=>{
+      const me = you && p.pid===you.pid;
+      html += `<div class="pitem ${p.alive?"":"dead"} ${me?"me":""}">
+        <span class="nm">${esc(p.name)}${me?"（你）":""}</span>
+        <span class="tag">${p.alive?"存活":"出局"}</span></div>`;
+    });
+    html += `</div></div>`;
+  }
+
+  // 日志
+  if(st.log && st.log.length){
+    html += `<div class="card"><div style="font-size:13px;color:var(--dim);margin-bottom:6px">记录</div><div class="log">`;
+    st.log.slice().reverse().forEach(l=>{ html += `<div>${esc(l.text)}</div>`; });
+    html += `</div></div>`;
+  }
+
+  v.innerHTML = html;
+}
+
+function joinView(){
+  return `<h1>五人行 · 狼人杀</h1>
+  <div class="sub">5 个人，一人一台手机，不用裁判</div>
+  <div class="card">
+    <div style="font-size:13px;color:var(--dim)">房间码（5 个人要输一样的，随便定，比如 888）</div>
+    <input id="room" placeholder="例如 888" maxlength="6" value="${esc(localStorage.getItem('lastroom')||'')}">
+    <div style="font-size:13px;color:var(--dim);margin-top:12px">你的名字</div>
+    <input id="name" placeholder="例如 小王" maxlength="8">
+    <button class="btn" onclick="join()">进入房间</button>
+    ${S.err?`<div class="warn">${esc(S.err)}</div>`:""}
+  </div>
+  <div class="card" style="font-size:12.5px;color:var(--dim);line-height:1.8">
+    <b style="color:var(--txt)">怎么玩</b><br>
+    1. 第一个人进房间就是房主，负责选阵容、点开始<br>
+    2. 每人在自己手机上看身份，别给别人看到<br>
+    3. 夜里按提示操作，白天轮流发言后投票<br>
+    4. 语音请另开微信群语音通话（网页里开麦要 https，这个版本没有）
+  </div>`;
+}
+
+function roleCard(you, st){
+  const isWolf = you.camp==="wolf";
+  const shown = S.reveal;
+  const cls = shown ? (isWolf?"wolf":"good") : "hidden";
+  let extra = "";
+  if(shown){
+    extra = `<div class="rd">${esc(st.role_catalog[you.role].desc)}</div>`;
+    if(you.role==="wolf" && st.teammates && st.teammates.length){
+      extra += `<div class="rd" style="margin-top:12px;color:#ffb4a2">你的狼队友：${
+        st.teammates.map(t=>esc(t.name)+(t.alive?"":"（已出局）")).join("、")}</div>`;
+    }
+    if(you.role==="seer" && st.seer_result){
+      extra += `<div class="rd" style="margin-top:12px;color:var(--gold)">
+        昨晚查验：${esc(st.seer_result.name)} → <b>${st.seer_result.is_wolf?"狼人":"好人"}</b></div>`;
+    }
+  }
+  return `<div class="card" style="padding:10px">
+    <div class="rolebox ${cls}" onclick="S.reveal=!S.reveal;render()">
+      <div class="rn">${shown?esc(you.role_name):"点我查看身份"}</div>
+      ${shown?`<div class="rd" style="margin-top:8px">${isWolf?"狼人阵营":"好人阵营"}</div>`:
+        `<div class="rd" style="margin-top:8px">按住看，松手藏（防别人偷看）</div>`}
+      ${extra}
+    </div>
+    <div style="font-size:11.5px;color:var(--dim);text-align:center;margin-top:6px">
+      ${shown?"再点一次可以收起":"看清了就收起来"}</div>
+  </div>`;
+}
+
+function lobbyView(st, you){
+  const n = st.players.length;
+  let h = `<div class="card"><div style="font-size:13px;color:var(--dim)">已进入（${n}/5）</div>
+    <div class="plist">`;
+  st.players.forEach((p,i)=>{
+    h += `<div class="pitem ${you&&p.pid===you.pid?"me":""}">
+      <span class="nm">${esc(p.name)}</span>
+      <span class="tag">${p.pid===st.host?"房主":""}${i===0?"":" "}</span></div>`;
+  });
+  h += `</div>`;
+  if(n<5) h += `<div class="warn">还差 ${5-n} 个人</div>`;
+  h += `</div>`;
+
+  if(you && you.is_host){
+    h += `<div class="card"><div style="font-size:13px;color:var(--dim);margin-bottom:8px">选择 5 个身份（总数必须正好 5）</div>`;
+    Object.entries(st.presets).forEach(([k,v])=>{
+      h += `<button class="btn ghost small" onclick="applyPreset('${k}')">${esc(v.label)}</button>`;
+    });
+    h += `<div style="margin-top:14px" id="counter">${counterHtml(st)}</div>`;
+    h += `<button class="btn" ${n!==5?"disabled":""} onclick="startGame()">开始游戏</button>`;
+    h += `${n!==5?'<div class="warn">5 个人到齐才能开始</div>':""}</div>`;
+  } else {
+    h += `<div class="card"><div class="big">等房主选好阵容并开始</div>
+      <div class="sub" style="margin:0">房主是 <b>${esc((st.players.find(p=>p.pid===st.host)||{}).name||"?")}</b></div></div>`;
+  }
+  return h;
+}
+
+let CFG = null;
+function defaultCfg(){
+  if(CFG) return CFG;
+  CFG = {wolf:2, seer:1, witch:1, hunter:0, villager:1};
+  return CFG;
+}
+function counterHtml(st){
+  const cfg = defaultCfg();
+  const total = Object.values(cfg).reduce((a,b)=>a+b,0);
+  let h = "";
+  Object.entries(st.role_catalog).forEach(([k,v])=>{
+    h += `<div class="cnt"><span>${esc(v.name)} <span style="color:var(--dim);font-size:12px">${
+      v.camp==="wolf"?"狼":"好人"}</span></span>
+      <span class="step">
+        <button onclick="cfgChange('${k}',-1)">−</button>
+        <b style="min-width:22px;text-align:center">${cfg[k]||0}</b>
+        <button onclick="cfgChange('${k}',1)">+</button>
+      </span></div>`;
+  });
+  h += `<div class="${total===5?"ok":"warn"}" style="margin-top:8px">当前 ${total} / 5 ${
+    total>5?"（多了，减一点）":(total<5?"（还差）":"")}</div>`;
+  return h;
+}
+function cfgChange(role, d){
+  const cfg = defaultCfg();
+  cfg[role] = Math.max(0, Math.min(5, (cfg[role]||0)+d));
+  document.getElementById("counter").innerHTML = counterHtml(S.state);
+}
+function applyPreset(k){
+  const p = S.state.presets[k];
+  const cfg = {wolf:0,seer:0,witch:0,hunter:0,villager:0};
+  p.roles.forEach(r=>cfg[r]=(cfg[r]||0)+1);
+  CFG = cfg;
+  document.getElementById("counter").innerHTML = counterHtml(S.state);
+}
+function cfgRoles(){
+  const cfg = defaultCfg();
+  const out = [];
+  Object.entries(cfg).forEach(([k,n])=>{ for(let i=0;i<n;i++) out.push(k); });
+  return out;
+}
+
+async function startGame(){
+  const roles = cfgRoles();
+  if(roles.length !== 5){ return showErr(`身份总数要正好 5 个，现在是 ${roles.length} 个`); }
+  try{
+    await api("/api/action", {room:S.room, pid:S.pid, action:"config", payload:{roles}});
+    await api("/api/action", {room:S.room, pid:S.pid, action:"start"});
+    await poll();
+  }catch(e){ showErr(e.message); }
+}
+
+async function restart(){
+  try{ await api("/api/action", {room:S.room, pid:S.pid, action:"reset"}); S.reveal=false; S.pick=null; await poll(); }
+  catch(e){ showErr(e.message); }
+}
+
+function revealView(st, you){
+  const shown = S.reveal;
+  let h = `<div class="card"><div class="big">${shown?"记住你的身份，别让别人看到":
+    "点上面的卡片看你的身份"}</div></div>`;
+  if(you && you.ready) h += `<div class="ok">已确认，等人齐…</div>`;
+  else h += `<button class="btn" onclick="act('ack')">我记住了</button>`;
+  return h;
+}
+
+function targetList(st, you, role, action){
+  let h = `<div class="card"><div style="font-size:13px;color:var(--dim);margin-bottom:6px">选择目标</div><div class="plist">`;
+  st.players.filter(p=>p.alive).forEach(p=>{
+    const me = you && p.pid===you.pid;
+    if(me && role!=="wolf") return;
+    h += `<div class="pitem ${S.pick===p.pid?"pick":""}" onclick="S.pick='${p.pid}';render()">
+      <span class="nm">${esc(p.name)}${me?"（你）":""}</span></div>`;
+  });
+  h += `</div>
+    <button class="btn" ${S.pick?"":"disabled"} onclick="act('${action}',{target:S.pick})">确定</button>
+    </div>`;
+  return h;
+}
+
+function wolfView(st, you){
+  if(!you || you.role!=="wolf") return `<div class="card"><div class="big">天黑了，你闭眼休息<br>狼人正在行动…</div></div>`;
+  if(!you.alive) return `<div class="card"><div class="big">你已出局，安静观战</div></div>`;
+  let h = `<div class="card"><div class="big">你和队友一起刀一个人</div>
+    <div class="sub" style="margin:0">队友：${(st.teammates||[]).map(t=>esc(t.name)).join("、")||"无"}</div>
+    ${st.wolf_votes?Object.entries(st.wolf_votes).map(([k,v])=>`<div class="sub" style="margin:2px 0">${esc(k)} → ${esc(v)}</div>`).join(""):""}
+  </div>`;
+  h += targetList(st, you, "wolf", "wolf_kill");
+  return h;
+}
+
+function seerView(st, you){
+  if(!you || you.role!=="seer") return `<div class="card"><div class="big">预言家正在查验…</div></div>`;
+  if(!you.alive) return `<div class="card"><div class="big">你已出局，安静观战</div></div>`;
+  let h = `<div class="card"><div class="big">挑一个人查验身份</div>
+    ${st.seer_result?`<div class="ok">上次：${esc(st.seer_result.name)} → ${st.seer_result.is_wolf?"狼人":"好人"}</div>`:""}
+  </div>`;
+  h += targetList(st, you, "seer", "seer_check");
+  return h;
+}
+
+function witchView(st, you){
+  if(!you || you.role!=="witch") return `<div class="card"><div class="big">女巫正在行动…</div></div>`;
+  if(!you.alive) return `<div class="card"><div class="big">你已出局，安静观战</div></div>`;
+  const info = st.witch_info || {killed:null, heal_left:true, poison_left:true};
+  let h = `<div class="card"><div class="big">${info.killed?
+      `今晚 <b style="color:#ffb4a2">${esc(info.killed)}</b> 被刀了`:
+      "今晚没有人被刀"}</div>
+    <div class="sub" style="margin:0">解药 ${info.heal_left?"还在":"已用完"} · 毒药 ${info.poison_left?"还在":"已用完"}</div>`;
+  if(info.killed && info.heal_left)
+    h += `<button class="btn" onclick="act('witch_heal')">用解药救他</button>`;
+  h += `<button class="btn ghost" onclick="act('witch_skip')">这轮不用药</button></div>`;
+
+  if(info.poison_left){
+    h += `<div class="card"><div style="font-size:13px;color:var(--dim)">要不要用毒药（用了就没了）</div>`;
+    h += `<div class="plist">`;
+    st.players.filter(p=>p.alive && (!you || p.pid!==you.pid)).forEach(p=>{
+      h += `<div class="pitem ${S.pick===p.pid?"pick":""}" onclick="S.pick='${p.pid}';render()">
+        <span class="nm">${esc(p.name)}</span></div>`;
+    });
+    h += `</div><button class="btn ghost" ${S.pick?"":"disabled"} onclick="act('witch_poison',{target:S.pick})">毒他</button></div>`;
+  }
+  return h;
+}
+
+function announceView(st, you){
+  let h = `<div class="card">`;
+  if(st.death_last_night && st.death_last_night.length){
+    const names = st.death_last_night.map(pid=>{
+      const p = st.players.find(x=>x.pid===pid); return p?p.name:"?";
+    }).join("、");
+    h += `<div class="big">昨夜死亡：<b style="color:#ffb4a2">${esc(names)}</b></div>`;
+  } else {
+    h += `<div class="big">昨夜是平安夜</div>`;
+  }
+  if(st.last_lynch){
+    const p = st.players.find(x=>x.pid===st.last_lynch);
+    if(p) h += `<div class="sub" style="margin:4px 0">刚被投出局：${esc(p.name)}</div>`;
+  }
+  h += `</div>
+  <button class="btn" onclick="act('next_round')">进入发言</button>`;
+  return h;
+}
+
+function discussView(st, you){
+  const alive = st.players.filter(p=>p.alive);
+  const done = alive.filter(p=>p.ready).length;
+  let h = `<div class="card"><div class="big">轮流发言，说完点下面按钮</div>
+    <div class="sub" style="margin:0">已说完 ${done} / ${alive.length}</div>`;
+  if(you && you.alive && !(st.players.find(p=>p.pid===you.pid)||{}).ready)
+    h += `<button class="btn" onclick="act('speech_done')">我发言完了</button>`;
+  else h += `<div class="ok">已记录，等其他人</div>`;
+  if(you && you.is_host)
+    h += `<button class="btn ghost small" onclick="act('to_vote')">直接进入投票</button>`;
+  h += `</div>`;
+  return h;
+}
+
+function voteView(st, you){
+  if(!you || !you.alive) return `<div class="card"><div class="big">你已出局，不能投票</div></div>`;
+  let h = `<div class="card"><div class="big">投出你认为的狼人</div>
+    <div class="sub" style="margin:0">平票则本轮无人出局</div>`;
+  h += `<div class="plist">`;
+  st.players.filter(p=>p.alive && p.pid!==you.pid).forEach(p=>{
+    h += `<div class="pitem ${S.pick===p.pid?"pick":""}" onclick="S.pick='${p.pid}';render()">
+      <span class="nm">${esc(p.name)}</span></div>`;
+  });
+  h += `</div>
+    <button class="btn" ${S.pick?"":"disabled"} onclick="act('vote',{target:S.pick})">投票</button>
+    <button class="btn ghost" onclick="act('vote',{target:'skip'})">弃权</button>
+  </div>`;
+  return h;
+}
+
+function overView(st, you){
+  let h = `<div class="card"><div class="big" style="font-size:20px;color:var(--gold)">
+    ${st.winner==="wolf"?"狼人阵营胜利":"好人阵营胜利"}</div>`;
+  h += `<div class="plist" style="margin-top:10px">`;
+  st.players.forEach(p=>{
+    const r = p.role ? st.role_catalog[p.role].name : "?";
+    h += `<div class="pitem ${p.alive?"":"dead"}">
+      <span class="nm">${esc(p.name)}</span>
+      <span class="tag" style="color:${p.role==='wolf'?'#ff8b7a':'#7fc4ff'}">${esc(r)}</span></div>`;
+  });
+  h += `</div>`;
+  if(you && you.is_host)
+    h += `<button class="btn" onclick="restart()">再来一局</button>`;
+  else
+    h += `<div class="sub" style="margin-top:10px">等房主点「再来一局」</div>`;
+  h += `</div>`;
+  return h;
+}
+
+/* ---------------- 启动 ---------------- */
+(function boot(){
+  load();
+  if(S.room && S.pid){
+    startPoll();
+  } else {
+    render();
+  }
+  document.addEventListener("input", e=>{
+    if(e.target.id==="room") localStorage.setItem("lastroom", e.target.value.toUpperCase());
+  });
+})();
+</script>
+</body>
+</html>
