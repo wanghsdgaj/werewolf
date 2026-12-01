@@ -7,7 +7,7 @@
 <title>王者挑战卡</title>
 <style>
   :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
-    --dim:#8b9bb0;--gold:#f0b429;--accent:#e8622c;--ok:#27ae60;--blue:#2e86c1;--red:#c0392b;}
+    --dim:#8b9bb0;--gold:#f0b429;--accent:#e8622c;--blue:#2e86c1;--red:#c0392b;}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
   body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#1b2735,#0d1117 65%);
     color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
@@ -20,231 +20,267 @@
   .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);}
   .btn.small{padding:10px;font-size:14px;}
   .btn:active{opacity:.85;}
-  .row{display:flex;gap:8px;}
-  .row>*{flex:1;}
   .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
   .chip{padding:8px 12px;border-radius:20px;background:var(--card2);border:1px solid var(--line);
     font-size:13px;color:var(--dim);}
   .chip.on{background:#2a2415;border-color:var(--gold);color:var(--gold);}
-  /* 挑战卡 */
+  input[type=text]{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);
+    background:var(--card2);color:var(--txt);font-size:14px;outline:none;margin-top:8px;}
   .tcard{background:linear-gradient(165deg,#1b2533,#131a23);border:1px solid #2f3d4f;
-    border-radius:18px;padding:0;margin-bottom:14px;overflow:hidden;}
+    border-radius:18px;margin-bottom:14px;overflow:hidden;}
   .thead{padding:12px 16px;background:linear-gradient(90deg,#243447,#1a2431);
     display:flex;align-items:center;justify-content:space-between;}
   .thead .who{font-size:15px;font-weight:700;letter-spacing:1px;}
   .thead .tag{font-size:11px;color:var(--gold);background:#2a2415;border-radius:20px;padding:2px 9px;}
   .tbody{padding:14px 16px 16px;}
-  .hero{font-size:26px;font-weight:800;letter-spacing:1px;text-align:center;margin:4px 0 2px;}
+  .hero{font-size:28px;font-weight:800;letter-spacing:1px;text-align:center;margin:2px 0 2px;}
   .lane{text-align:center;font-size:13px;color:var(--blue);margin-bottom:12px;}
-  .line{display:flex;gap:8px;padding:7px 0;border-top:1px dashed #26313d;font-size:13.5px;line-height:1.6;}
-  .line .k{color:var(--dim);flex:0 0 62px;}
+  .line{display:flex;gap:8px;padding:8px 0;border-top:1px dashed #26313d;font-size:13.5px;line-height:1.65;}
+  .line .k{color:var(--dim);flex:0 0 66px;}
   .line .v{flex:1;}
-  .v.gold{color:var(--gold);}
-  .v.red{color:#ff8b7a;}
-  .v.blue{color:#7fc4ff;}
+  .v.gold{color:var(--gold);} .v.red{color:#ff8b7a;} .v.blue{color:#7fc4ff;} .v.green{color:#8ee6a0;}
   .foot{font-size:11.5px;color:var(--dim);text-align:center;line-height:1.8;margin-top:6px;}
-  .empty{text-align:center;color:var(--dim);padding:26px 0;font-size:13px;}
+  .hint{font-size:12px;color:var(--dim);line-height:1.7;margin-top:8px;}
 </style>
 </head>
 <body>
 
 <h1>王者挑战卡</h1>
-<div class="sub">随机英雄 · 指定分路 · 禁技能 · 必出装备 · 局内任务</div>
+<div class="sub">随机英雄 · 随机分路 · 禁一个技能 · 必出装备 · 局内任务</div>
 
-<div id="setup">
-  <div class="card">
-    <div style="font-size:13px;color:var(--dim)">几个人玩</div>
-    <div class="chips" id="playerChips"></div>
-    <div style="font-size:13px;color:var(--dim);margin-top:16px">包含哪些内容</div>
-    <div class="chips" id="optChips"></div>
-    <div style="font-size:13px;color:var(--dim);margin-top:16px">难度</div>
-    <div class="chips" id="levelChips"></div>
-  </div>
+<div class="card">
+  <div style="font-size:13px;color:var(--dim)">几个人玩</div>
+  <div class="chips" id="playerChips"></div>
+  <div style="font-size:13px;color:var(--dim);margin-top:16px">包含哪些内容</div>
+  <div class="chips" id="optChips"></div>
+  <div style="font-size:13px;color:var(--dim);margin-top:16px">难度</div>
+  <div class="chips" id="levelChips"></div>
   <button class="btn" onclick="generate()">生成挑战卡</button>
+  <button class="btn ghost small" onclick="toggleEdit()">改英雄池 / 加英雄</button>
+  <div id="editor" style="display:none;margin-top:10px">
+    <div class="hint">用逗号或空格分隔，改完点保存。默认识别名单共 <span id="heroCount">0</span> 个。</div>
+    <input type="text" id="heroInput" placeholder="比如：新英雄、另一个英雄">
+    <button class="btn ghost small" onclick="saveHeroes()">保存英雄池</button>
+    <button class="btn ghost small" onclick="resetHeroes()">恢复默认</button>
+  </div>
 </div>
 
 <div id="out"></div>
 
 <script>
-/* ================= 数据 ================= */
-const HEROES = {
-  "对抗路": ["铠","吕布","孙策","老夫子","夏侯惇","白起","程咬金","花木兰","狂铁","廉颇","杨戬","哪吒","芈月","苏烈","梦奇","达摩","曹操","刘邦","钟无艳","典韦","关羽"],
-  "中路":   ["妲己","安琪拉","王昭君","甄姬","小乔","貂蝉","诸葛亮","干将莫邪","司马懿","周瑜","张良","女娲","杨玉环","上官婉儿","不知火舞","沈梦溪","西施","嬴政","武则天","金蝉","弈星","米莱狄","高渐离","墨子"],
-  "发育路": ["后羿","鲁班七号","孙尚香","马可波罗","狄仁杰","虞姬","黄忠","伽罗","公孙离","蒙犽","成吉思汗","李元芳","百里守约","艾琳","莱西奥","虞姬"],
-  "打野":   ["韩信","李白","赵云","兰陵王","孙悟空","娜可露露","镜","云中君","裴擒虎","百里玄策","阿轲","橘右京","澜","暃","盘古","雅典娜","宫本武藏","司马懿","露娜"],
-  "游走":   ["张飞","牛魔","蔡文姬","大乔","孙膑","太乙真人","鬼谷子","明世隐","庄周","鲁班大师","瑶","盾山","刘禅","项羽","东皇太一","桑启","张良"]
-};
-const SPELLS = ["闪现","疾跑","治疗术","净化","终结","干扰","眩晕","狂暴","弱化","惩击","传送"];
-const ITEMS = {
-  "物理": ["无尽战刃","暗影战斧","闪电匕首","泣血之刃","破军","宗师之力","碎星锤","末世"],
-  "法术": ["痛苦面具","回响之杖","博学者之怒","虚无法杖","噬神之书","贤者之书","冰霜法杖","辉月"],
-  "防御": ["极寒风暴","不祥征兆","反伤刺甲","魔女斗篷","振兴之铠","霸者重装","不周","血魔之怒"],
-  "鞋子": ["抵抗之靴","影忍之足","冷静之靴","急速战靴","疾步之靴","秘法之靴"]
-};
-const TASKS = [
-  ["前 8 分钟不许买任何鞋",2],
-  ["一血必须是你拿的，不然发一条朋友圈",3],
-  ["每次击杀后必须喊一句“这波很赚”",1],
-  ["全程不许按闪现（带了也不许用）",2],
-  ["每死一次，必须公开说一句“对不起”",1],
-  ["必须单杀掉一条暴君或主宰",3],
-  ["全场回城不超过 3 次",2],
-  ["前 3 分钟故意送一次人头，之后不许再送",3],
-  ["必须出两件防御装",2],
-  ["前 10 分钟不许越塔杀人",2],
-  ["每次团战你必须第一个进场",2],
-  ["前 10 分钟不许用大招",3],
-  ["补兵只能用技能，不许普攻补刀",3],
-  ["全场必须打字夸对面一次“打得好”",1],
-  ["不许碰自家红蓝 buff（前期）",2],
-  ["每次拿人头都要报一次自己的经济",1],
-  ["必须全程跟着射手走（不许单干）",2],
-  ["单局最多只能击杀 3 个人",2],
-  ["不许吃队友的兵线（谁看见谁骂）",1],
-  ["每次开局先给对面发一句“承让”",1],
-  ["死了必须原地站 3 秒再复活出发",1],
-  ["必须用表情包回应每一次击杀",1]
+/* ================= 英雄池（确定的常见英雄，可自行增删） ================= */
+const DEFAULT_HEROES = [
+  "亚瑟","安琪拉","妲己","老夫子","庄周","刘禅","廉颇","后羿","妲己","鲁班七号","孙尚香",
+  "墨子","赵云","小乔","韩信","王昭君","甄姬","程咬金","典韦","曹操","诸葛亮","李白","孙悟空",
+  "貂蝉","张飞","夏侯惇","花木兰","牛魔","吕布","周瑜","芈月","孙膑","钟无艳","蔡文姬","露娜",
+  "干将莫邪","杨戬","哪吒","后羿","刘邦","荆轲","宫本武藏","关羽","貂蝉","杨玉环","上官婉儿","司马懿",
+  "不知火舞","张良","大乔","太乙真人","鬼谷子","东皇太一","虞姬","黄忠","狄仁杰","马可波罗","关羽",
+  "张飞","孙策","公孙离","百里守约","百里玄策","苏烈","梦奇","司马懿","女娲","明世隐","成吉思汗",
+  "元歌","伽罗","盾山","曹丕","盘古","云中君","瑶","暃","曜","西施","镜","鲁班大师","马超",
+  "阿古朵","公孙离","澜","蒙犽","莱西奥","金蝉","沈梦溪","艾琳","米莱狄","雅典娜","孙悟空","伽罗",
+  "猪八戒","孙策","女娲","姜子牙","高渐离","项羽","张良","司马懿","李元芳","橘右京","不知火舞",
+  "露娜","芈月","嫦娥","敖隐","敖丙","阿轲","白起","宫本武藏","项羽","刘备"
 ];
+
 const LANES = ["对抗路","中路","发育路","打野","游走"];
-const SURNAME = ["一号位","二号位","三号位","四号位","五号位"];
+const SPELLS = ["闪现","疾跑","治疗","净化","终结","干扰","眩晕","狂暴","弱化","惩击","传送"];
+
+const ITEMS = {
+  "攻击": ["无尽战刃","暗影战斧","破军","宗师之力","闪电匕首","泣血之刃","碎星锤","末世","破晓","名刀·司命","纯净苍穹","逐日之弓","制裁之刃","影刃"],
+  "法术": ["痛苦面具","回响之杖","博学者之怒","虚无法杖","噬神之书","贤者之书","冰霜法杖","辉月","梦魇之牙","巫术法杖","时之预言"],
+  "防御": ["极寒风暴","不祥征兆","反伤刺甲","魔女斗篷","振兴之铠","霸者重装","冰痕之握","暴烈之甲","血魔之怒","贤者的庇护","不周"],
+  "移动": ["抵抗之靴","影忍之足","冷静之靴","急速战靴","疾步之靴","秘法之靴","游击之靴"],
+  "打野": ["巡守利斧","巨人之握","贪婪之噬","浴火之怒"],
+  "游走": ["极影","救赎之翼","星泉","形昭之鉴","近卫荣耀"]
+};
+
+/* 趣味：装备禁令 / 连招 / 局内事件 / 称号 */
+const NO_ITEM = [
+  "本局不许出任何防御装","本局不许出鞋子（鞋类全禁）","本局不许出打野刀",
+  "本局不许买任何护甲类装备","本局只能出一件输出装，其余必须出防御","本局不许出复活/名刀这类保命装"
+];
+const COMBO = [
+  "每次打架必须先放一技能，再接大招","击杀前必须先用二技能命中",
+  "每波团战必须先开大招再进场（不许留大）","技能必须按 1-2-3 顺序放，乱序算输",
+  "击杀后必须原地按一次回城再走","每次单杀后必须发一句“这波操作可以”"
+];
+const EVENT = [
+  "第 3 分钟：全员到中路集合站 5 秒","第 6 分钟：所有人必须回城一次（不许在线上）",
+  "第 8 分钟：全员不许打架，各自清线 30 秒","第 10 分钟：全队必须抱团推一路",
+  "一血之后：全队必须在公屏打一句“稳了”","每次有人阵亡，全队必须立刻退到塔下 10 秒"
+];
+const TITLE = [
+  "送头王","沉默的刺客","全图乱跑","专业开团","最菜但最勇敢","野区铲屎官",
+  "对面亲爹","塔下战神","发育三十年","蹲草丛专业户","残血逃生专家","经济最低冠军"
+];
+const TASKS = [
+  ["前 8 分钟不许买任何鞋",2],["一血必须是你拿的，不然发一条朋友圈",3],
+  ["每次击杀后必须喊“这波很赚”",1],["全程不许按闪现（带了也不许用）",2],
+  ["每死一次必须说一句“对不起”",1],["必须单杀掉一条暴君或主宰",3],
+  ["全场回城不超过 3 次",2],["前 3 分钟故意送一次人头，之后不许再送",3],
+  ["必须出两件防御装",2],["前 10 分钟不许越塔杀人",2],
+  ["每次团战你必须第一个进场",2],["前 10 分钟不许用大招",3],
+  ["补兵只能用技能，不许普攻补刀",3],["全场必须夸对面一次“打得好”",1],
+  ["不许碰自家红蓝 buff（前期）",2],["每次拿人头都要报一次自己的经济",1],
+  ["必须全程跟着射手走（不许单干）",2],["单局最多只能杀 3 个人",2],
+  ["不许吃队友的兵线",1],["开局先给对面发一句“承让”",1],
+  ["死了必须原地站 3 秒再出发",1],["必须用表情包回应每一次击杀",1]
+];
 
 /* ================= 状态 ================= */
 const S = {
   players: 5,
-  opts: { hero:true, lane:true, spell:true, item:true, task:true },
-  level: 2,   // 1轻松 2正常 3地狱
-  cards: []
+  opts: { hero:true, lane:true, spell:true, item:true, task:true, fun:true },
+  level: 2,
+  cards: [], heroes: []
 };
 const el = id=>document.getElementById(id);
 const esc = s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rnd = n=>Math.floor(Math.random()*n);
 const pick = a=>a[rnd(a.length)];
 
+/* 英雄池：优先读本地保存 */
+function loadHeroes(){
+  try{
+    const saved = JSON.parse(localStorage.getItem("wzry_heroes")||"null");
+    if(Array.isArray(saved) && saved.length > 20){ S.heroes = saved; return; }
+  }catch(e){}
+  S.heroes = [...new Set(DEFAULT_HEROES)];
+}
+function saveHeroes(){
+  const raw = (el("heroInput").value||"").trim();
+  if(!raw){ alert("先填几个英雄，用逗号或空格分开"); return; }
+  const add = raw.split(/[,，\s、]+/).map(x=>x.trim()).filter(Boolean);
+  S.heroes = [...new Set([...S.heroes, ...add])];
+  try{ localStorage.setItem("wzry_heroes", JSON.stringify(S.heroes)); }catch(e){}
+  el("heroInput").value = "";
+  el("heroCount").textContent = S.heroes.length;
+  alert("已加入：" + add.join("、") + "\n现在池子里 " + S.heroes.length + " 个");
+}
+function resetHeroes(){
+  try{ localStorage.removeItem("wzry_heroes"); }catch(e){}
+  S.heroes = [...new Set(DEFAULT_HEROES)];
+  el("heroCount").textContent = S.heroes.length;
+  alert("已恢复默认名单（" + S.heroes.length + " 个）");
+}
+function toggleEdit(){
+  const e = el("editor");
+  e.style.display = e.style.display === "none" ? "block" : "none";
+  el("heroCount").textContent = S.heroes.length;
+}
+
 /* ================= 生成 ================= */
 function genOne(idx){
-  const card = { name: SURNAME[idx] };
-  // 分路
-  const lane = pick(LANES);
-  card.lane = lane;
-  // 英雄（该分路池，去重后随机）
-  const pool = [...new Set(HEROES[lane])];
-  card.hero = pick(pool);
-  // 禁技能（难度越高，禁得越狠）
+  const c = { name: "玩家 " + (idx+1) };
+  if(S.opts.hero) c.hero = pick(S.heroes);
+  if(S.opts.lane) c.lane = pick(LANES);
   if(S.opts.spell){
-    const banCount = S.level === 1 ? 1 : S.level === 2 ? 1 : 2;
-    const shuffled = [...SPELLS].sort(()=>Math.random()-0.5);
-    card.ban = shuffled.slice(0, banCount);
+    // 每局只能带一个召唤师技能，所以只禁一个
+    c.ban = [pick(SPELLS)];
   }
-  // 必出装备
   if(S.opts.item){
     const cat = pick(Object.keys(ITEMS));
-    const item = pick([...new Set(ITEMS[cat])]);
-    card.item = item;
+    c.item = pick(ITEMS[cat]) + "（" + cat + "）";
     if(S.level === 3){
-      const cat2 = pick(Object.keys(ITEMS).filter(c=>c!==cat));
-      card.item2 = pick([...new Set(ITEMS[cat2])]);
+      const cat2 = pick(Object.keys(ITEMS).filter(k=>k!==cat));
+      c.item2 = pick(ITEMS[cat2]) + "（" + cat2 + "）";
     }
   }
-  // 局内任务
   if(S.opts.task){
     const maxLv = S.level === 1 ? 1 : S.level === 2 ? 2 : 3;
-    const cands = TASKS.filter(t=>t[1] <= maxLv);
-    card.task = pick(cands)[0];
-    if(S.level === 3){
-      const cands2 = TASKS.filter(t=>t[1] <= maxLv && t[0] !== card.task);
-      card.task2 = pick(cands2)[0];
+    const pool = TASKS.filter(t=>t[1] <= maxLv);
+    c.task = pick(pool)[0];
+    if(S.level === 3) c.task2 = pick(pool.filter(t=>t[0]!==c.task))[0];
+  }
+  if(S.opts.fun){
+    c.noitem = pick(NO_ITEM);
+    c.title = pick(TITLE);
+    if(S.level >= 2){
+      c.combo = pick(COMBO);
+      c.event = pick(EVENT);
     }
   }
-  return card;
+  return c;
 }
 
 function generate(){
   S.cards = [];
   for(let i=0;i<S.players;i++) S.cards.push(genOne(i));
   renderOut();
-  window.scrollTo({top: 260, behavior:"smooth"});
+  window.scrollTo({top: 240, behavior:"smooth"});
 }
-
-function reroll(i){
-  S.cards[i] = genOne(i);
-  renderOut();
-}
+function reroll(i){ S.cards[i] = genOne(i); renderOut(); }
 
 /* ================= 渲染 ================= */
 function renderSetup(){
   el("playerChips").innerHTML = [1,2,3,4,5].map(n=>
     `<div class="chip ${S.players===n?'on':''}" onclick="setPlayers(${n})">${n} 人</div>`).join("");
-
-  const optNames = {hero:"英雄",lane:"分路",spell:"禁技能",item:"必出装备",task:"局内任务"};
-  el("optChips").innerHTML = Object.entries(optNames).map(([k,v])=>
-    `<div class="chip ${S.opts[k]?'on':''}" onclick="toggleOpt('${k}')">${v}</div>`).join("")
-    .replace(/<div class="chip off"/g,'<div class="chip"');
-
+  const names = {hero:"英雄",lane:"分路",spell:"禁技能",item:"必出装备",task:"局内任务",fun:"趣味加成"};
+  el("optChips").innerHTML = Object.entries(names).map(([k,v])=>
+    `<div class="chip ${S.opts[k]?'on':''}" onclick="toggleOpt('${k}')">${v}</div>`).join("");
   el("levelChips").innerHTML = [[1,"轻松"],[2,"正常"],[3,"地狱"]].map(([v,t])=>
     `<div class="chip ${S.level===v?'on':''}" onclick="setLevel(${v})">${t}</div>`).join("");
 }
-function setPlayers(n){ S.players=n; el("out").innerHTML=""; renderSetup(); }
+function setPlayers(n){ S.players=n; renderSetup(); }
 function toggleOpt(k){ S.opts[k]=!S.opts[k]; renderSetup(); }
 function setLevel(v){ S.level=v; renderSetup(); }
 
 function renderOut(){
   const out = el("out");
-  if(!S.cards.length){ out.innerHTML = ""; return; }
+  if(!S.cards.length){ out.innerHTML=""; return; }
   let h = "";
   S.cards.forEach((c,i)=>{
     h += `<div class="tcard">
       <div class="thead"><span class="who">${esc(c.name)}</span>
         <span class="tag">${S.level===1?"轻松":S.level===2?"正常":"地狱"}</span></div>
-      <div class="tbody">
-        <div class="hero">${esc(c.hero)}</div>
-        <div class="lane">${esc(c.lane)}</div>`;
-    if(c.ban && c.ban.length){
-      h += `<div class="line"><span class="k">禁用技能</span>
-        <span class="v red">${c.ban.map(esc).join("、")}</span></div>`;
-    }
-    if(c.item){
-      h += `<div class="line"><span class="k">必出装备</span>
-        <span class="v gold">${esc(c.item)}${c.item2?" 、 "+esc(c.item2):""}</span></div>`;
-    }
-    if(c.task){
-      h += `<div class="line"><span class="k">局内任务</span>
-        <span class="v blue">${esc(c.task)}</span></div>`;
-      if(c.task2) h += `<div class="line"><span class="k"></span><span class="v blue">${esc(c.task2)}</span></div>`;
-    }
-    h += `<button class="btn ghost small" onclick="reroll(${i})">这张重抽</button>
-      </div></div>`;
+      <div class="tbody">`;
+    if(c.hero) h += `<div class="hero">${esc(c.hero)}</div>`;
+    if(c.lane) h += `<div class="lane">打 ${esc(c.lane)}</div>`;
+    if(c.title) h += `<div class="line"><span class="k">本局称号</span><span class="v gold">${esc(c.title)}</span></div>`;
+    if(c.ban) h += `<div class="line"><span class="k">禁用技能</span><span class="v red">${esc(c.ban.join("、"))}</span></div>`;
+    if(c.item) h += `<div class="line"><span class="k">必出装备</span><span class="v gold">${esc(c.item)}${c.item2?"<br>"+esc(c.item2):""}</span></div>`;
+    if(c.noitem) h += `<div class="line"><span class="k">装备禁令</span><span class="v red">${esc(c.noitem)}</span></div>`;
+    if(c.task) h += `<div class="line"><span class="k">局内任务</span><span class="v blue">${esc(c.task)}${c.task2?"<br>"+esc(c.task2):""}</span></div>`;
+    if(c.combo) h += `<div class="line"><span class="k">连招限制</span><span class="v green">${esc(c.combo)}</span></div>`;
+    if(c.event) h += `<div class="line"><span class="k">随机事件</span><span class="v green">${esc(c.event)}</span></div>`;
+    h += `<button class="btn ghost small" onclick="reroll(${i})">这张重抽</button></div></div>`;
   });
   h += `<button class="btn" onclick="generate()">全部重抽</button>
     <button class="btn ghost" onclick="copyText()">复制成文字发群里</button>
-    <div class="foot">规则：只在自己屏幕上抽，别给别人看<br>抽到什么就打什么，不许讲条件</div>`;
+    <div class="foot">只在自己屏幕上看，别给别人看<br>抽到什么就打什么，不许讲条件</div>`;
   out.innerHTML = h;
 }
 
 function copyText(){
   const lines = S.cards.map(c=>{
-    let s = `${c.name}：${c.hero} · ${c.lane}`;
-    if(c.ban && c.ban.length) s += `｜禁用：${c.ban.join("、")}`;
-    if(c.item) s += `｜必出：${c.item}${c.item2?"、"+c.item2:""}`;
-    if(c.task) s += `｜任务：${c.task}${c.task2?"；"+c.task2:""}`;
-    return s;
+    const parts = [];
+    if(c.hero) parts.push(c.hero);
+    if(c.lane) parts.push("打"+c.lane);
+    if(c.title) parts.push("称号："+c.title);
+    if(c.ban) parts.push("禁"+c.ban.join("、"));
+    if(c.item) parts.push("必出："+c.item+(c.item2?"、"+c.item2:""));
+    if(c.noitem) parts.push(c.noitem);
+    if(c.task) parts.push("任务："+c.task+(c.task2?"；"+c.task2:""));
+    if(c.combo) parts.push("连招："+c.combo);
+    if(c.event) parts.push("事件："+c.event);
+    return c.name + "：" + parts.join("｜");
   }).join("\n");
   const text = "【王者挑战卡】\n" + lines;
   if(navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(
-      ()=>{ alert("已复制，去群里粘贴"); },
-      ()=>{ fallbackCopy(text); });
+    navigator.clipboard.writeText(text).then(()=>alert("已复制，去群里粘贴"),()=>fallbackCopy(text));
   } else fallbackCopy(text);
 }
-function fallbackCopy(text){
-  const ta=document.createElement("textarea");
-  ta.value=text; document.body.appendChild(ta); ta.select();
-  try{ document.execCommand("copy"); alert("已复制"); }catch(e){ alert(text); }
+function fallbackCopy(t){
+  const ta=document.createElement("textarea"); ta.value=t; document.body.appendChild(ta); ta.select();
+  try{ document.execCommand("copy"); alert("已复制"); }catch(e){ alert(t); }
   document.body.removeChild(ta);
 }
 
+/* 启动 */
+loadHeroes();
 renderSetup();
-/* 测试用：?auto=1 打开就自动生成 5 张 */
-if(/auto=1/.test(location.search)){ setTimeout(generate, 50); }
+el("heroCount").textContent = S.heroes.length;
+if(/auto=1/.test(location.search)) setTimeout(generate, 60);
 </script>
 </body>
 </html>
