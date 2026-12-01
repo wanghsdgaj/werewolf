@@ -283,8 +283,10 @@ function genOne(idx){
   if(S.opts.hero) c.hero = pick(S.heroes);
   if(S.opts.lane) c.lane = pick(LANES);
   if(S.opts.spell){
-    // 每局只能带一个召唤师技能，所以只禁一个
-    c.ban = [pick(SPELLS)];
+    // 王者每人只能带一个召唤师技能：禁掉的那些不能带，只能从剩下的里挑一个
+    const n = S.level === 3 ? 3 : 1;
+    const pool = [...SPELLS].sort(()=>Math.random()-0.5);
+    c.ban = pool.slice(0, n);
   }
   if(S.opts.item){
     const cat = pick(Object.keys(ITEMS));
@@ -345,7 +347,7 @@ function renderOut(){
     if(c.hero) h += `<div class="hero">${esc(c.hero)}</div>`;
     if(c.lane) h += `<div class="lane">打 ${esc(c.lane)}</div>`;
     if(c.title) h += `<div class="line"><span class="k">本局称号</span><span class="v gold">${esc(c.title)}</span></div>`;
-    if(c.ban) h += `<div class="line"><span class="k">禁用技能</span><span class="v red">${esc(c.ban.join("、"))}</span></div>`;
+    if(c.ban) h += `<div class="line"><span class="k">禁用技能</span><span class="v red">${esc(c.ban.join("、"))}<br><span style="font-size:11.5px;color:var(--dim)">从剩下 ${SPELLS.length - c.ban.length} 个里挑一个带</span></span></div>`;
     if(c.item) h += `<div class="line"><span class="k">必出装备</span><span class="v gold">${esc(c.item)}${c.item2?"<br>"+esc(c.item2):""}</span></div>`;
     if(c.noitem) h += `<div class="line"><span class="k">装备禁令</span><span class="v red">${esc(c.noitem)}</span></div>`;
     if(c.task) h += `<div class="line"><span class="k">局内任务</span><span class="v blue">${esc(c.task)}${c.task2?"<br>"+esc(c.task2):""}</span></div>`;
