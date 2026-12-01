@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>王者挑战卡</title>
+<style>
+  :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
+    --dim:#8b9bb0;--gold:#f0b429;--accent:#e8622c;--ok:#27ae60;--blue:#2e86c1;--red:#c0392b;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#1b2735,#0d1117 65%);
+    color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    padding:16px 14px calc(24px + env(safe-area-inset-bottom));min-height:100vh;}
+  h1{font-size:20px;margin:4px 0 2px;text-align:center;letter-spacing:2px;}
+  .sub{text-align:center;color:var(--dim);font-size:12.5px;margin-bottom:14px;line-height:1.6;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px;}
+  .btn{display:block;width:100%;padding:14px;border-radius:12px;border:none;background:var(--accent);
+    color:#fff;font-size:16px;font-weight:600;margin-top:10px;}
+  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);}
+  .btn.small{padding:10px;font-size:14px;}
+  .btn:active{opacity:.85;}
+  .row{display:flex;gap:8px;}
+  .row>*{flex:1;}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+  .chip{padding:8px 12px;border-radius:20px;background:var(--card2);border:1px solid var(--line);
+    font-size:13px;color:var(--dim);}
+  .chip.on{background:#2a2415;border-color:var(--gold);color:var(--gold);}
+  /* 挑战卡 */
+  .tcard{background:linear-gradient(165deg,#1b2533,#131a23);border:1px solid #2f3d4f;
+    border-radius:18px;padding:0;margin-bottom:14px;overflow:hidden;}
+  .thead{padding:12px 16px;background:linear-gradient(90deg,#243447,#1a2431);
+    display:flex;align-items:center;justify-content:space-between;}
+  .thead .who{font-size:15px;font-weight:700;letter-spacing:1px;}
+  .thead .tag{font-size:11px;color:var(--gold);background:#2a2415;border-radius:20px;padding:2px 9px;}
+  .tbody{padding:14px 16px 16px;}
+  .hero{font-size:26px;font-weight:800;letter-spacing:1px;text-align:center;margin:4px 0 2px;}
+  .lane{text-align:center;font-size:13px;color:var(--blue);margin-bottom:12px;}
+  .line{display:flex;gap:8px;padding:7px 0;border-top:1px dashed #26313d;font-size:13.5px;line-height:1.6;}
+  .line .k{color:var(--dim);flex:0 0 62px;}
+  .line .v{flex:1;}
+  .v.gold{color:var(--gold);}
+  .v.red{color:#ff8b7a;}
+  .v.blue{color:#7fc4ff;}
+  .foot{font-size:11.5px;color:var(--dim);text-align:center;line-height:1.8;margin-top:6px;}
+  .empty{text-align:center;color:var(--dim);padding:26px 0;font-size:13px;}
+</style>
+</head>
+<body>
+
+<h1>王者挑战卡</h1>
+<div class="sub">随机英雄 · 指定分路 · 禁技能 · 必出装备 · 局内任务</div>
+
+<div id="setup">
+  <div class="card">
+    <div style="font-size:13px;color:var(--dim)">几个人玩</div>
+    <div class="chips" id="playerChips"></div>
+    <div style="font-size:13px;color:var(--dim);margin-top:16px">包含哪些内容</div>
+    <div class="chips" id="optChips"></div>
+    <div style="font-size:13px;color:var(--dim);margin-top:16px">难度</div>
+    <div class="chips" id="levelChips"></div>
+  </div>
+  <button class="btn" onclick="generate()">生成挑战卡</button>
+</div>
+
+<div id="out"></div>
+
+<script>
+/* ================= 数据 ================= */
+const HEROES = {
+  "对抗路": ["铠","吕布","孙策","老夫子","夏侯惇","白起","程咬金","花木兰","狂铁","廉颇","杨戬","哪吒","芈月","苏烈","梦奇","达摩","曹操","刘邦","钟无艳","典韦","关羽"],
+  "中路":   ["妲己","安琪拉","王昭君","甄姬","小乔","貂蝉","诸葛亮","干将莫邪","司马懿","周瑜","张良","女娲","杨玉环","上官婉儿","不知火舞","沈梦溪","西施","嬴政","武则天","金蝉","弈星","米莱狄","高渐离","墨子"],
+  "发育路": ["后羿","鲁班七号","孙尚香","马可波罗","狄仁杰","虞姬","黄忠","伽罗","公孙离","蒙犽","成吉思汗","李元芳","百里守约","艾琳","莱西奥","虞姬"],
+  "打野":   ["韩信","李白","赵云","兰陵王","孙悟空","娜可露露","镜","云中君","裴擒虎","百里玄策","阿轲","橘右京","澜","暃","盘古","雅典娜","宫本武藏","司马懿","露娜"],
+  "游走":   ["张飞","牛魔","蔡文姬","大乔","孙膑","太乙真人","鬼谷子","明世隐","庄周","鲁班大师","瑶","盾山","刘禅","项羽","东皇太一","桑启","张良"]
+};
+const SPELLS = ["闪现","疾跑","治疗术","净化","终结","干扰","眩晕","狂暴","弱化","惩击","传送"];
+const ITEMS = {
+  "物理": ["无尽战刃","暗影战斧","闪电匕首","泣血之刃","破军","宗师之力","碎星锤","末世"],
+  "法术": ["痛苦面具","回响之杖","博学者之怒","虚无法杖","噬神之书","贤者之书","冰霜法杖","辉月"],
+  "防御": ["极寒风暴","不祥征兆","反伤刺甲","魔女斗篷","振兴之铠","霸者重装","不周","血魔之怒"],
+  "鞋子": ["抵抗之靴","影忍之足","冷静之靴","急速战靴","疾步之靴","秘法之靴"]
+};
+const TASKS = [
+  ["前 8 分钟不许买任何鞋",2],
+  ["一血必须是你拿的，不然发一条朋友圈",3],
+  ["每次击杀后必须喊一句“这波很赚”",1],
+  ["全程不许按闪现（带了也不许用）",2],
+  ["每死一次，必须公开说一句“对不起”",1],
+  ["必须单杀掉一条暴君或主宰",3],
+  ["全场回城不超过 3 次",2],
+  ["前 3 分钟故意送一次人头，之后不许再送",3],
+  ["必须出两件防御装",2],
+  ["前 10 分钟不许越塔杀人",2],
+  ["每次团战你必须第一个进场",2],
+  ["前 10 分钟不许用大招",3],
+  ["补兵只能用技能，不许普攻补刀",3],
+  ["全场必须打字夸对面一次“打得好”",1],
+  ["不许碰自家红蓝 buff（前期）",2],
+  ["每次拿人头都要报一次自己的经济",1],
+  ["必须全程跟着射手走（不许单干）",2],
+  ["单局最多只能击杀 3 个人",2],
+  ["不许吃队友的兵线（谁看见谁骂）",1],
+  ["每次开局先给对面发一句“承让”",1],
+  ["死了必须原地站 3 秒再复活出发",1],
+  ["必须用表情包回应每一次击杀",1]
+];
+const LANES = ["对抗路","中路","发育路","打野","游走"];
+const SURNAME = ["一号位","二号位","三号位","四号位","五号位"];
+
+/* ================= 状态 ================= */
+const S = {
+  players: 5,
+  opts: { hero:true, lane:true, spell:true, item:true, task:true },
+  level: 2,   // 1轻松 2正常 3地狱
+  cards: []
+};
+const el = id=>document.getElementById(id);
+const esc = s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rnd = n=>Math.floor(Math.random()*n);
+const pick = a=>a[rnd(a.length)];
+
+/* ================= 生成 ================= */
+function genOne(idx){
+  const card = { name: SURNAME[idx] };
+  // 分路
+  const lane = pick(LANES);
+  card.lane = lane;
+  // 英雄（该分路池，去重后随机）
+  const pool = [...new Set(HEROES[lane])];
+  card.hero = pick(pool);
+  // 禁技能（难度越高，禁得越狠）
+  if(S.opts.spell){
+    const banCount = S.level === 1 ? 1 : S.level === 2 ? 1 : 2;
+    const shuffled = [...SPELLS].sort(()=>Math.random()-0.5);
+    card.ban = shuffled.slice(0, banCount);
+  }
+  // 必出装备
+  if(S.opts.item){
+    const cat = pick(Object.keys(ITEMS));
+    const item = pick([...new Set(ITEMS[cat])]);
+    card.item = item;
+    if(S.level === 3){
+      const cat2 = pick(Object.keys(ITEMS).filter(c=>c!==cat));
+      card.item2 = pick([...new Set(ITEMS[cat2])]);
+    }
+  }
+  // 局内任务
+  if(S.opts.task){
+    const maxLv = S.level === 1 ? 1 : S.level === 2 ? 2 : 3;
+    const cands = TASKS.filter(t=>t[1] <= maxLv);
+    card.task = pick(cands)[0];
+    if(S.level === 3){
+      const cands2 = TASKS.filter(t=>t[1] <= maxLv && t[0] !== card.task);
+      card.task2 = pick(cands2)[0];
+    }
+  }
+  return card;
+}
+
+function generate(){
+  S.cards = [];
+  for(let i=0;i<S.players;i++) S.cards.push(genOne(i));
+  renderOut();
+  window.scrollTo({top: 260, behavior:"smooth"});
+}
+
+function reroll(i){
+  S.cards[i] = genOne(i);
+  renderOut();
+}
+
+/* ================= 渲染 ================= */
+function renderSetup(){
+  el("playerChips").innerHTML = [1,2,3,4,5].map(n=>
+    `<div class="chip ${S.players===n?'on':''}" onclick="setPlayers(${n})">${n} 人</div>`).join("");
+
+  const optNames = {hero:"英雄",lane:"分路",spell:"禁技能",item:"必出装备",task:"局内任务"};
+  el("optChips").innerHTML = Object.entries(optNames).map(([k,v])=>
+    `<div class="chip ${S.opts[k]?'on':''}" onclick="toggleOpt('${k}')">${v}</div>`).join("")
+    .replace(/<div class="chip off"/g,'<div class="chip"');
+
+  el("levelChips").innerHTML = [[1,"轻松"],[2,"正常"],[3,"地狱"]].map(([v,t])=>
+    `<div class="chip ${S.level===v?'on':''}" onclick="setLevel(${v})">${t}</div>`).join("");
+}
+function setPlayers(n){ S.players=n; el("out").innerHTML=""; renderSetup(); }
+function toggleOpt(k){ S.opts[k]=!S.opts[k]; renderSetup(); }
+function setLevel(v){ S.level=v; renderSetup(); }
+
+function renderOut(){
+  const out = el("out");
+  if(!S.cards.length){ out.innerHTML = ""; return; }
+  let h = "";
+  S.cards.forEach((c,i)=>{
+    h += `<div class="tcard">
+      <div class="thead"><span class="who">${esc(c.name)}</span>
+        <span class="tag">${S.level===1?"轻松":S.level===2?"正常":"地狱"}</span></div>
+      <div class="tbody">
+        <div class="hero">${esc(c.hero)}</div>
+        <div class="lane">${esc(c.lane)}</div>`;
+    if(c.ban && c.ban.length){
+      h += `<div class="line"><span class="k">禁用技能</span>
+        <span class="v red">${c.ban.map(esc).join("、")}</span></div>`;
+    }
+    if(c.item){
+      h += `<div class="line"><span class="k">必出装备</span>
+        <span class="v gold">${esc(c.item)}${c.item2?" 、 "+esc(c.item2):""}</span></div>`;
+    }
+    if(c.task){
+      h += `<div class="line"><span class="k">局内任务</span>
+        <span class="v blue">${esc(c.task)}</span></div>`;
+      if(c.task2) h += `<div class="line"><span class="k"></span><span class="v blue">${esc(c.task2)}</span></div>`;
+    }
+    h += `<button class="btn ghost small" onclick="reroll(${i})">这张重抽</button>
+      </div></div>`;
+  });
+  h += `<button class="btn" onclick="generate()">全部重抽</button>
+    <button class="btn ghost" onclick="copyText()">复制成文字发群里</button>
+    <div class="foot">规则：只在自己屏幕上抽，别给别人看<br>抽到什么就打什么，不许讲条件</div>`;
+  out.innerHTML = h;
+}
+
+function copyText(){
+  const lines = S.cards.map(c=>{
+    let s = `${c.name}：${c.hero} · ${c.lane}`;
+    if(c.ban && c.ban.length) s += `｜禁用：${c.ban.join("、")}`;
+    if(c.item) s += `｜必出：${c.item}${c.item2?"、"+c.item2:""}`;
+    if(c.task) s += `｜任务：${c.task}${c.task2?"；"+c.task2:""}`;
+    return s;
+  }).join("\n");
+  const text = "【王者挑战卡】\n" + lines;
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(
+      ()=>{ alert("已复制，去群里粘贴"); },
+      ()=>{ fallbackCopy(text); });
+  } else fallbackCopy(text);
+}
+function fallbackCopy(text){
+  const ta=document.createElement("textarea");
+  ta.value=text; document.body.appendChild(ta); ta.select();
+  try{ document.execCommand("copy"); alert("已复制"); }catch(e){ alert(text); }
+  document.body.removeChild(ta);
+}
+
+renderSetup();
+/* 测试用：?auto=1 打开就自动生成 5 张 */
+if(/auto=1/.test(location.search)){ setTimeout(generate, 50); }
+</script>
+</body>
+</html>
