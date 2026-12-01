@@ -53,6 +53,7 @@
 <body>
 <div id="view"></div>
 <script>
+window.onerror=function(m){ try{ document.title='出错了：'+m; }catch(e){} };
 /* ================= MQTT（同狼人杀那套） ================= */
 const BROKERS = ["wss://broker.hivemq.com:8884/mqtt","wss://broker.emqx.io:8084/mqtt","wss://test.mosquitto.org:8081/mqtt"];
 let brokerIdx = 0;
@@ -149,15 +150,16 @@ const ph=(code)=>PREFIX+code;
 
 /* ================= 房主端逻辑 ================= */
 const R={code:null,phase:"lobby",players:[],ghost:null,caught:{},ghostCount:{},
-  seconds:180,left:180,gap:[8,15],nextCall:0,startedAt:0,timer:null,log:[],winnerText:""};
+  seconds:180,left:180,gap:[12,20],nextCall:0,startedAt:0,timer:null,log:[],winnerText:""};
 
 function aAlive(){return R.players.filter(p=>true);}
 function pByPid(pid){return R.players.find(p=>p.pid===pid);}
 
 function startGame(){
-  if(R.players.length<3){return "至少要 3 个人";}
-  R.phase="run"; R.left=R.seconds; R.caught={}; R.ghostCount={};
-  R.players.forEach(p=>{R.caught[p.pid]=0;R.ghostCount[p.pid]=0;});
+  if(R.players.length<3){return "至少要 3 个人（越多越好玩）";}
+  R.phase="run"; R.left=R.seconds; R.caught={}; R.ghostCount={}; R.total={};
+  R.players.forEach(p=>{R.caught[p.pid]=0;R.ghostCount[p.pid]=0;R.total[p.pid]=0;});
+  R.hitCount={};
   const g=R.players[rnd(R.players.length)];
   R.ghost=g.pid; R.ghostCount[g.pid]=1;
   R.startedAt=Date.now(); R.nextCall=Date.now()+3000;
@@ -172,7 +174,7 @@ function hostTick(){
   R.left=Math.max(0,R.seconds-Math.floor((Date.now()-R.startedAt)/1000));
   if(Date.now()>=R.nextCall){ hostCall(); const g=R.gap[0]+rnd(R.gap[1]-R.gap[0]+1); R.nextCall=Date.now()+g*1000; }
   if(R.left<=0){ hostEnd(); return; }
-  if(Date.now()%5000<500) broadcast();   // 每 5 秒同步一次剩余时间
+  if(!R.lastSync || Date.now()-R.lastSync > 4000){ R.lastSync=Date.now(); broadcast(); }
 }
 
 function hostCall(){
@@ -231,6 +233,7 @@ function hostCall(){
 function hostCaught(pid){
   if(R.phase!=="run") return;
   R.caught[pid]=(R.caught[pid]||0)+1;
+  R.total=R.total||{}; R.total[pid]=(R.total[pid]||0)+1;
   const total=Object.values(R.caught).reduce((a,b)=>a+b,0);
   R.log.push((pByPid(pid)||{}).name+" 被抓");
   if(total>=2){
@@ -252,9 +255,9 @@ function hostEnd(){
 function viewFor(pid){
   const me=pByPid(pid);
   const rows=R.players.map(p=>({pid:p.pid,name:p.name,
-    caught:R.caught[p.pid]||0,ghost:R.ghostCount[p.pid]||0}));
+    caught:R.caught[p.pid]||0,total:(R.total&&R.total[p.pid])||0,ghost:R.ghostCount[p.pid]||0}));
   return {code:R.code,phase:R.phase,players:rows,ghost:R.ghost,left:R.left,
-    seconds:R.seconds,log:R.log.slice(-6),
+    seconds:R.seconds,gap:R.gap,log:R.log.slice(-6),
     you: me?{pid:me.pid,name:me.name,isGhost:me.pid===R.ghost,
               isHost:R.players[0]&&R.players[0].pid===pid}:null};
 }
@@ -341,7 +344,7 @@ function onMsg(topic,msg){
     return;
   }
   if(topic===ph(S.code)+"/p/"+S.pid){
-    if(msg.type==="state"){ S.state=msg.state; S.screen=S.state.phase==="lobby"?"lobby":S.screen; render(); }
+    if(msg.type==="state"){ S.state=msg.state; S.stateAt=Date.now(); S.screen=S.state.phase==="lobby"?"lobby":S.screen; render(); }
     if(msg.type==="call"){
       S.myCall={text:msg.text,all:!!msg.all}; S.callEnd=Date.now()+8000;
       vibrate(msg.all?[120,80,120]:[200,100,200,100,300]);
@@ -355,6 +358,11 @@ function onMsg(topic,msg){
 }
 
 function hostAction(pid,action,payload){
+  if(action==="settings"){
+    if(payload.seconds) R.seconds = payload.seconds;
+    if(payload.gap) R.gap = payload.gap;
+    broadcast(); return null;
+  }
   if(action==="start"){
     const e=startGame(); if(e) return e;
     broadcast(); return null;
@@ -418,13 +426,13 @@ function render(){
 
   // 我被点名：大卡片
   if(S.myCall && Date.now()<S.callEnd){
-    h+=`<div class="callbox">
+    h+=`<div class="callbox" id="callcard">
       <div class="who">${st.you&&st.you.isGhost?"（你是鬼，别睁眼）":"点到你了"}</div>
       <div class="act">${esc(S.myCall.text)}</div>
       <div class="cd">马上做，8 秒内完成</div></div>`;
   }
 
-  h+=`<div class="timer">${fmt(st.left)}</div>`;
+  h+=`<div class="timer" id="mgclock">${fmt(st.left)}</div>`;
 
   if(st.phase==="lobby") h+=viewLobby(st);
   else if(st.phase==="run") h+=viewRun(st);
@@ -469,6 +477,25 @@ function viewLobby(st){
   });
   h+=`</div></div>`;
   if(st.you&&st.you.isHost){
+    const cur = st.gap || [12,20];
+    const secs = st.seconds || 180;
+    h+=`<div class="card"><div style="font-size:13px;color:var(--dim)">每局时长</div>
+      <div class="row" style="margin-top:8px">`;
+    [[120,"2 分钟"],[180,"3 分钟"],[300,"5 分钟"]].forEach(([v,t])=>{
+      h+=`<button class="btn ghost small" style="margin:0;${secs===v?'border-color:var(--accent);color:var(--accent)':''}"
+        onclick="act('settings',{seconds:${v}})">${t}</button>`;
+    });
+    h+=`</div><div class="ok" style="margin-top:8px">当前 ${Math.round(secs/60)} 分钟</div>
+
+      <div style="font-size:13px;color:var(--dim);margin-top:14px">点名频率</div>
+      <div class="row" style="margin-top:8px">`;
+    [[[20,30],"悠闲"],[[12,20],"正常"],[[7,12],"密集"]].forEach(([g,t])=>{
+      const on = (cur[0]===g[0]);
+      h+=`<button class="btn ghost small" style="margin:0;${on?'border-color:var(--accent);color:var(--accent)':''}"
+        onclick="act('settings',{gap:[${g[0]},${g[1]}]})">${t}</button>`;
+    });
+    h+=`</div><div class="ok" style="margin-top:8px">每 ${cur[0]}–${cur[1]} 秒点一次名</div>
+      <div class="hint">3 分钟一局，正常频率大约点 9–12 次，每人被点 2–3 回</div></div>`;
     h+=`<button class="btn" onclick="act('start')">开始（随机选鬼）</button>`;
     h+=`<div class="hint">建议 4–8 人；至少 3 人</div>`;
   } else {
@@ -488,7 +515,8 @@ function viewRun(st){
     const c=st.players.find(p=>st.you&&p.pid===st.you.pid)||{};
     h+=`<div class="card"><div class="big">你没被抓（${c.caught||0} 次）</div>
       <div class="hint">手机震动并弹出大字时，立刻做那个动作</div>
-      <button class="btn ghost" style="margin-top:12px" onclick="act('caught')">我被抓了</button></div>`;
+      <button class="btn ghost" style="margin-top:12px" onclick="this.disabled=true;act('caught')">我被抓了</button>
+      <div class="hint">点完等 3 秒，程序会自动处理</div></div>`;
   }
   h+=`<div class="card"><div style="font-size:12.5px;color:var(--dim);margin-bottom:4px">记录</div>`;
   (st.log||[]).slice().reverse().forEach(l=>h+=`<div class="hint" style="text-align:left">· ${esc(l)}</div>`);
@@ -501,14 +529,30 @@ function viewRun(st){
 }
 
 function viewOver(st){
-  const rows=(st.players||[]).slice().sort((a,b)=>a.caught-b.caught);
+  const rows=(st.players||[]).slice().sort((a,b)=>(a.total||0)-(b.total||0));
   let h=`<h1>本局结束</h1><div class="card"><div class="plist">`;
   rows.forEach((r,i)=>{ h+=`<div class="pitem"><span class="nm">${i+1}. ${esc(r.name)}</span>
-    <span class="tag">被抓 ${r.caught} 次 · 当鬼 ${r.ghost} 次</span></div>`; });
+    <span class="tag">共被抓 ${r.total||0} 次 · 当鬼 ${r.ghost} 次</span></div>`; });
   h+=`</div></div>`;
   if(st.you&&st.you.isHost) h+=`<button class="btn" onclick="act('again')">回大厅，再来一局</button>`;
   return h;
 }
+
+/* 客户端每秒重绘一次，让倒计时和点名卡片能自己走 */
+setInterval(function(){
+  if(!S.state) return;
+  const el2 = document.getElementById("mgclock");
+  if(el2 && S.stateAt){
+    const passed = Math.floor((Date.now() - S.stateAt)/1000);
+    el2.textContent = fmt(Math.max(0, (S.state.left||0) - passed));
+  }
+  const card = document.getElementById("callcard");
+  if(card && Date.now() >= S.callEnd){
+    card.style.opacity = "0.35";
+    const cd = card.querySelector(".cd");
+    if(cd) cd.textContent = "时间到，放下手机";
+  }
+}, 1000);
 
 /* 启动 */
 (function boot(){
