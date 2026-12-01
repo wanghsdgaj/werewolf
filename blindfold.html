@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>蒙眼抓人</title>
+<style>
+  :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
+    --dim:#8b9bb0;--accent:#e8622c;--gold:#f0b429;--ok:#27ae60;--danger:#c0392b;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    padding:14px 14px calc(20px + env(safe-area-inset-bottom));min-height:100vh;}
+  h1{font-size:19px;margin:6px 0 2px;text-align:center;letter-spacing:1px;}
+  .sub{text-align:center;color:var(--dim);font-size:12.5px;margin-bottom:12px;line-height:1.6;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;}
+  .btn{display:block;width:100%;padding:15px;border-radius:12px;border:none;background:var(--accent);
+    color:#fff;font-size:16px;font-weight:600;margin-top:10px;}
+  .btn:active{opacity:.85;}
+  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);}
+  .btn.small{padding:10px;font-size:14px;}
+  .btn:disabled{opacity:.35;}
+  .btn.big{padding:26px;font-size:22px;}
+  input{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);
+    background:var(--card2);color:var(--txt);font-size:16px;outline:none;margin-top:8px;}
+  .plist{display:flex;flex-direction:column;gap:8px;margin-top:8px;}
+  .pitem{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:12px;
+    background:var(--card2);border:1px solid transparent;}
+  .pitem.me{border-color:var(--accent);}
+  .pitem.ghost{border-color:var(--danger);}
+  .pitem .nm{flex:1;font-size:15px;}
+  .pitem .tag{font-size:11.5px;color:var(--dim);}
+  .kicker{text-align:center;font-size:12px;color:var(--gold);letter-spacing:2px;margin-bottom:6px;}
+  .big{text-align:center;font-size:17px;line-height:1.7;margin:6px 0;}
+  .huge{text-align:center;font-size:32px;font-weight:800;line-height:1.3;margin:10px 0;}
+  .timer{text-align:center;font-size:52px;font-weight:800;color:var(--gold);
+    font-variant-numeric:tabular-nums;letter-spacing:2px;}
+  .warn{color:#ffb4a2;font-size:13px;text-align:center;margin-top:8px;}
+  .ok{color:var(--ok);font-size:13px;text-align:center;margin-top:8px;}
+  .hint{font-size:12px;color:var(--dim);text-align:center;line-height:1.7;margin-top:8px;}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#666;margin-right:6px;}
+  .dot.on{background:var(--ok);}
+  .hidden{display:none!important;}
+  .callbox{background:linear-gradient(160deg,#3a1717,#1b0e0e);border:2px solid var(--accent);
+    border-radius:18px;padding:26px 16px;text-align:center;animation:pulse .8s infinite alternate;}
+  @keyframes pulse{from{box-shadow:0 0 0 rgba(232,98,44,0)}to{box-shadow:0 0 26px rgba(232,98,44,.55)}}
+  .callbox .who{font-size:15px;color:#ffd9c9;letter-spacing:2px;}
+  .callbox .act{font-size:30px;font-weight:800;margin:14px 0 6px;line-height:1.4;}
+  .callbox .cd{font-size:14px;color:#ffb4a2;}
+</style>
+</head>
+<body>
+<div id="view"></div>
+<script>
+/* ================= MQTT（同狼人杀那套） ================= */
+const BROKERS = ["wss://broker.hivemq.com:8884/mqtt","wss://broker.emqx.io:8084/mqtt","wss://test.mosquitto.org:8081/mqtt"];
+let brokerIdx = 0;
+const PREFIX = "ww8/";
+
+class MiniMqtt{
+  constructor(onMessage, onStatus){
+    this.onMessage = onMessage||(()=>{}); this.onStatus = onStatus||(()=>{});
+    this.ws=null; this.connected=false; this.subs=new Set(); this.retry=0; this.timer=null; this.fails=0;
+  }
+  connect(){
+    const url = BROKERS[brokerIdx%BROKERS.length];
+    try{ this.ws = new WebSocket(url,["mqtt"]); }catch(e){ this.onStatus("error",e.message); return; }
+    this.ws.binaryType="arraybuffer";
+    this.ws.onopen=()=>{ this.send(this._pktConnect("mg"+Math.random().toString(36).slice(2,9)));
+      this.ping=setInterval(()=>this.send(new Uint8Array([0xC0,0x00])),30000); };
+    this.ws.onmessage=(ev)=>{ this._handle(new Uint8Array(ev.data)); };
+    this.ws.onclose=()=>{ this.connected=false; clearInterval(this.ping); this.onStatus("closed","");
+      this.fails++; if(this.fails>=3){ brokerIdx=(brokerIdx+1)%BROKERS.length; this.fails=0; }
+      this.timer=setTimeout(()=>this.connect(), Math.min(8000,800*(++this.retry))); };
+    this.ws.onerror=()=>{ this.onStatus("error",""); };
+  }
+  _pktConnect(cid){
+    const enc=new TextEncoder(); const name=enc.encode("MQTT"); const id=enc.encode(cid);
+    const body=[]; body.push(0x00,name.length); for(const b of name) body.push(b);
+    body.push(0x04,0x02,0x00,0x3c);
+    body.push((id.length>>8)&0xFF,id.length&0xFF); for(const b of id) body.push(b);
+    return this._pack(0x10,body);
+  }
+  _pack(hdr,body){
+    const out=[hdr]; let n=body.length;
+    do{ let b=n%128; n=Math.floor(n/128); if(n) b|=0x80; out.push(b); }while(n);
+    return new Uint8Array(out.concat(body));
+  }
+  subscribe(topic){
+    this.subs.add(topic); if(!this.connected) return;
+    const enc=new TextEncoder().encode(topic);
+    const body=[0x00,0x01,(enc.length>>8)&0xFF,enc.length&0xFF];
+    for(const b of enc) body.push(b);
+    body.push(0x00);
+    this.send(this._pack(0x82,body));
+  }
+  publish(topic,obj,retain){
+    if(!this.connected) return;
+    const enc=new TextEncoder(); const t=enc.encode(topic), m=enc.encode(JSON.stringify(obj));
+    const body=[(t.length>>8)&0xFF,t.length&0xFF];
+    for(const b of t) body.push(b);
+    for(const b of m) body.push(b);
+    this.send(this._pack(retain?0x31:0x30,body));
+  }
+  send(u8){ if(this.ws && this.ws.readyState===1) this.ws.send(u8); }
+  _handle(d){
+    if(!d.length) return;
+    const type=d[0]>>4; let i=1,mult=1,len=0;
+    while(i<d.length){ const b=d[i++]; len+=(b&0x7F)*mult; mult*=128; if(!(b&0x80)) break; }
+    if(type===2){ this.connected=true; this.retry=0; this.fails=0; this.onStatus("ok","");
+      for(const t of this.subs) this.subscribe(t); return; }
+    if(type===3){
+      const tl=(d[i]<<8)|d[i+1]; i+=2;
+      const topic=new TextDecoder().decode(d.slice(i,i+tl)); i+=tl;
+      const payload=new TextDecoder().decode(d.slice(i,i+(len-2-tl)));
+      try{ this.onMessage(topic,JSON.parse(payload)); }catch(e){}
+    }
+  }
+}
+
+/* ================= 词库 ================= */
+const ANIMALS=[["狗","汪汪汪"],["猫","喵喵喵"],["鸡","咯咯咯"],["牛","哞——"],["羊","咩咩咩"],
+  ["鸭子","嘎嘎嘎"],["猪","哼哼哼"],["青蛙","呱呱呱"],["狼","嗷呜——"],["老鼠","吱吱吱"],["老虎","嗷——"]];
+const ACTIONS=["拍手三下","原地跳一下","转一个圈","跺脚两下","唱《两只老虎》第一句",
+  "用机器人声音说“我是机器人”","大声说“我最可爱”","学婴儿哭两声","学汽车喇叭“嘀嘀”",
+  "说一句“老师好”","学打呼噜两声","学敲门三下","用播音腔报自己名字",
+  "学广场舞大妈扭两下","用四川话喊“来碗小面”","学班主任点名喊“张三”",
+  "说一句土味情话","学抖音热梗“你礼貌吗”","原地做三个深蹲","学搓麻将骂一句",
+  "用美声唱“啊——”三秒","学小狗摇尾巴（扭屁股）"];
+
+/* 羞耻档：最后 40 秒触发，专门搞气氛 */
+const SHAME=["大声喊“我是全场最菜的”","学鸡叫同时单脚站 5 秒",
+  "对空气表白一句“我爱你”","原地转五圈然后说“我没晕”",
+  "学婴儿爬两步","用最温柔的声音说“宝宝乖”","学了一段广告词念完"];
+
+const ALLACT=["所有人一起拍手两下","所有人一起学狗叫一声","所有人原地跳一下",
+  "所有人一起说“我是小笨蛋”","所有人一起转一圈"];
+
+/* ================= 状态 ================= */
+const S={screen:"join",pid:null,name:"",code:"",isHost:false,hostPid:null,
+  state:null,net:"",mq:null,err:"",myCall:null,callEnd:0,tick:null,
+  peers:{},enterAt:0,claimTimer:null,hostSeen:false,heartbeat:null};
+const el=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rnd=n=>Math.floor(Math.random()*n);
+const pick=a=>a[rnd(a.length)];
+const ph=(code)=>PREFIX+code;
+
+/* ================= 房主端逻辑 ================= */
+const R={code:null,phase:"lobby",players:[],ghost:null,caught:{},ghostCount:{},
+  seconds:180,left:180,gap:[8,15],nextCall:0,startedAt:0,timer:null,log:[],winnerText:""};
+
+function aAlive(){return R.players.filter(p=>true);}
+function pByPid(pid){return R.players.find(p=>p.pid===pid);}
+
+function startGame(){
+  if(R.players.length<3){return "至少要 3 个人";}
+  R.phase="run"; R.left=R.seconds; R.caught={}; R.ghostCount={};
+  R.players.forEach(p=>{R.caught[p.pid]=0;R.ghostCount[p.pid]=0;});
+  const g=R.players[rnd(R.players.length)];
+  R.ghost=g.pid; R.ghostCount[g.pid]=1;
+  R.startedAt=Date.now(); R.nextCall=Date.now()+3000;
+  R.log=[g.name+" 当鬼"];
+  if(R.timer) clearInterval(R.timer);
+  R.timer=setInterval(hostTick,500);
+  return null;
+}
+
+function hostTick(){
+  if(R.phase!=="run") return;
+  R.left=Math.max(0,R.seconds-Math.floor((Date.now()-R.startedAt)/1000));
+  if(Date.now()>=R.nextCall){ hostCall(); const g=R.gap[0]+rnd(R.gap[1]-R.gap[0]+1); R.nextCall=Date.now()+g*1000; }
+  if(R.left<=0){ hostEnd(); return; }
+  if(Date.now()%5000<500) broadcast();   // 每 5 秒同步一次剩余时间
+}
+
+function hostCall(){
+  const left = R.seconds - R.left;
+  const sprint = R.left <= 30;          // 最后 30 秒加速
+  const r = Math.random();
+
+  // 全员动作
+  if(r < 0.18){
+    const a = pick(ALLACT);
+    R.players.forEach(p=>S.mq.publish(ph(R.code)+"/p/"+p.pid,
+      {type:"call",all:true,text:a,ts:Date.now()}));
+    R.log.push("全员：" + a);
+    return;
+  }
+
+  const cands = R.players.filter(p=>p.pid!==R.ghost);
+  if(!cands.length) return;
+
+  // 双人点名
+  if(r < 0.34 && cands.length >= 2){
+    const a = pick(cands);
+    let b = pick(cands);
+    let guard = 0;
+    while(b.pid===a.pid && guard++ < 10) b = pick(cands);
+    const [an1,sd1] = pick(ANIMALS);
+    const t2 = Math.random()<0.5 ? ("学"+pick(ANIMALS)[0]+"叫："+pick(ANIMALS)[1]) : pick(ACTIONS);
+    S.mq.publish(ph(R.code)+"/p/"+a.pid,{type:"call",text:"学"+an1+"叫："+sd1,ts:Date.now()});
+    S.mq.publish(ph(R.code)+"/p/"+b.pid,{type:"call",text:t2,ts:Date.now()});
+    R.log.push(a.name+" 和 "+b.name+" 同时被点名");
+    return;
+  }
+
+  // 连续被点第 3 次 → 连击
+  const t = pick(cands);
+  R.hitCount = R.hitCount || {};
+  R.hitCount[t.pid] = (R.hitCount[t.pid]||0) + 1;
+  let text;
+  if(R.hitCount[t.pid] % 3 === 0){
+    const a1 = Math.random()<0.5 ? ("学"+pick(ANIMALS)[0]+"叫："+pick(ANIMALS)[1]) : pick(ACTIONS);
+    const a2 = pick(SHAME);
+    text = "连击！先" + a1 + "，再" + a2;
+    R.log.push(t.name + " 三连击！");
+  } else if(sprint && Math.random()<0.5){
+    text = pick(SHAME);
+  } else if(Math.random()<0.65){
+    const [an,sd] = pick(ANIMALS);
+    text = "学"+an+"叫："+sd;
+  } else {
+    text = pick(ACTIONS);
+  }
+  S.mq.publish(ph(R.code)+"/p/"+t.pid,{type:"call",text,ts:Date.now()});
+  R.log.push(t.name + "：" + text);
+}
+
+function hostCaught(pid){
+  if(R.phase!=="run") return;
+  R.caught[pid]=(R.caught[pid]||0)+1;
+  const total=Object.values(R.caught).reduce((a,b)=>a+b,0);
+  R.log.push((pByPid(pid)||{}).name+" 被抓");
+  if(total>=2){
+    R.ghost=pid; R.ghostCount[pid]=(R.ghostCount[pid]||0)+1;
+    Object.keys(R.caught).forEach(k=>R.caught[k]=0);
+    R.log.push((pByPid(pid)||{}).name+" 当鬼");
+    R.players.forEach(p=>S.mq.publish(ph(R.code)+"/p/"+p.pid,
+      {type:"flash",text:(pByPid(pid)||{}).name+" 当鬼了！",ts:Date.now()}));
+  }
+  broadcast();
+}
+
+function hostEnd(){
+  R.phase="over";
+  if(R.timer) clearInterval(R.timer);
+  broadcast();
+}
+
+function viewFor(pid){
+  const me=pByPid(pid);
+  const rows=R.players.map(p=>({pid:p.pid,name:p.name,
+    caught:R.caught[p.pid]||0,ghost:R.ghostCount[p.pid]||0}));
+  return {code:R.code,phase:R.phase,players:rows,ghost:R.ghost,left:R.left,
+    seconds:R.seconds,log:R.log.slice(-6),
+    you: me?{pid:me.pid,name:me.name,isGhost:me.pid===R.ghost,
+              isHost:R.players[0]&&R.players[0].pid===pid}:null};
+}
+function broadcast(){
+  if(!S.isHost) return;
+  R.players.forEach(p=>S.mq.publish(ph(R.code)+"/p/"+p.pid,{type:"state",state:viewFor(p.pid)}));
+  const me=viewFor(S.pid); S.state=me; render();
+}
+
+/* ================= 网络 ================= */
+function connectNet(){
+  S.mq=new MiniMqtt(onMsg,(st)=>{S.net=st; if(st==="ok") onReady(); render();});
+  S.mq.connect();
+}
+function onReady(){
+  if(!S.code||!S.pid) return;
+  S.mq.subscribe(ph(S.code)+"/p/"+S.pid);
+  S.mq.subscribe(ph(S.code)+"/h");
+  S.mq.subscribe(ph(S.code)+"/host");
+  S.mq.subscribe(ph(S.code)+"/a");
+  beat();
+  if(S.heartbeat) clearInterval(S.heartbeat);
+  S.heartbeat=setInterval(beat,2000);
+  startClaimWatch();
+}
+function beat(){
+  if(!S.code||!S.pid) return;
+  S.mq.publish(ph(S.code)+"/h",{type:"hello",pid:S.pid,name:S.name,isHost:!!S.isHost,ts:Date.now()});
+  S.peers[S.pid]={name:S.name,last:Date.now()};
+  for(const k in S.peers){ if(Date.now()-S.peers[k].last>12000) delete S.peers[k]; }
+  if(!S.isHost) requestJoin();
+}
+function requestJoin(){
+  if(S.isHost||!S.mq||!S.mq.connected) return;
+  S.mq.publish(ph(S.code)+"/a",{type:"join",pid:S.pid,name:S.name});
+}
+function startClaimWatch(){
+  S.enterAt=Date.now();
+  try{ const saved=localStorage.getItem("mg_host_"+S.code);
+    if(saved){ S.hostPid=saved; if(saved===S.pid) setTimeout(()=>{if(!S.isHost) claimHost();},400); } }catch(e){}
+  S.hostSeen = !!S.hostPid;
+  if(S.claimTimer) clearInterval(S.claimTimer);
+  S.claimTimer=setInterval(()=>{
+    if(S.isHost||S.hostSeen) return;
+    if(Date.now()-S.enterAt>5000) claimHost();
+  },300);
+}
+function claimHost(){
+  if(S.isHost) return;
+  S.isHost=true;
+  if(!R.players.some(p=>p.pid===S.pid)) R.players.unshift({pid:S.pid,name:S.name});
+  R.code=S.code;
+  try{ localStorage.setItem("mg_host_"+S.code,S.pid); }catch(e){}
+  S.mq.publish(ph(S.code)+"/host",{type:"host",pid:S.pid,name:S.name,ts:Date.now()},true);
+  broadcast(); render();
+}
+function onMsg(topic,msg){
+  if(!msg||!msg.type) return;
+  if(topic===ph(S.code)+"/h"&&msg.type==="hello"){
+    S.peers[msg.pid]={name:msg.name,last:Date.now()};
+    if(msg.pid!==S.pid&&msg.isHost){ S.hostSeen=true; S.hostPid=msg.pid;
+      try{ localStorage.setItem("mg_host_"+S.code,msg.pid); }catch(e){} }
+    return;
+  }
+  if(topic===ph(S.code)+"/host"&&msg.type==="host"){
+    S.hostSeen=true; S.hostPid=msg.pid;
+    if(msg.pid!==S.pid&&S.isHost){ S.isHost=false; R.players=[]; requestJoin(); render(); }
+    return;
+  }
+  if(S.isHost&&topic===ph(S.code)+"/a"){
+    if(msg.type==="join"){
+      if(!pByPid(msg.pid)&&R.players.length<9){
+        R.players.push({pid:msg.pid,name:msg.name}); broadcast();
+      } else if(pByPid(msg.pid)){ broadcast(); }
+      return;
+    }
+    if(msg.type==="action"){
+      const err=hostAction(msg.pid,msg.action,msg.payload||{});
+      broadcast();
+      if(err) S.mq.publish(ph(S.code)+"/p/"+msg.pid,{type:"err",text:err});
+      return;
+    }
+    if(msg.type==="sync"){ broadcast(); return; }
+    return;
+  }
+  if(topic===ph(S.code)+"/p/"+S.pid){
+    if(msg.type==="state"){ S.state=msg.state; S.screen=S.state.phase==="lobby"?"lobby":S.screen; render(); }
+    if(msg.type==="call"){
+      S.myCall={text:msg.text,all:!!msg.all}; S.callEnd=Date.now()+8000;
+      vibrate(msg.all?[120,80,120]:[200,100,200,100,300]);
+      ding(); render();
+      setTimeout(()=>{ if(S.myCall&&Date.now()>=S.callEnd-100){ S.myCall=null; render(); } },8100);
+    }
+    if(msg.type==="flash"){ S.err=msg.text; render(); setTimeout(()=>{S.err="";render();},3000); }
+    if(msg.type==="err"){ S.err=msg.text; render(); }
+    return;
+  }
+}
+
+function hostAction(pid,action,payload){
+  if(action==="start"){
+    const e=startGame(); if(e) return e;
+    broadcast(); return null;
+  }
+  if(action==="caught"){
+    hostCaught(pid); return null;
+  }
+  if(action==="freeze"){
+    R.players.forEach(p=>{ if(p.pid!==R.ghost) S.mq.publish(ph(R.code)+"/p/"+p.pid,
+      {type:"call",text:"冻结！站着不许动 8 秒",ts:Date.now()}); });
+    R.log.push("全体冻结 8 秒");
+    return null;
+  }
+  if(action==="end"){ hostEnd(); return null; }
+  if(action==="again"){
+    R.phase="lobby"; R.players.forEach(p=>{}); 
+    R.ghost=null; R.caught={}; R.ghostCount={}; broadcast(); return null;
+  }
+  return "未知操作";
+}
+
+/* ================= 手机反馈 ================= */
+function vibrate(p){ try{ if(navigator.vibrate) navigator.vibrate(p||200); }catch(e){} }
+function ding(){
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
+    const c=new AC(); const o=c.createOscillator(), g=c.createGain();
+    o.frequency.value=880; o.connect(g); g.connect(c.destination);
+    g.gain.setValueAtTime(.2,c.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.35);
+    o.start(); o.stop(c.currentTime+.35);
+  }catch(e){}
+}
+
+/* ================= 界面 ================= */
+function joinRoom(){
+  const code=(el("code").value||"").trim().toUpperCase();
+  const name=(el("name").value||"").trim();
+  if(code.length<3) return showErr("房间码至少 3 位");
+  if(!name) return showErr("填个名字");
+  S.code=code; S.name=name;
+  S.pid="p"+Math.random().toString(36).slice(2,9);
+  S.screen="lobby";
+  if(!S.mq) connectNet(); else onReady();
+  render();
+}
+function showErr(m){ S.err=m; render(); }
+function act(action,payload){
+  S.err="";
+  if(S.isHost){ const e=hostAction(S.pid,action,payload||{}); if(e){S.err=e;render();} return; }
+  S.mq.publish(ph(S.code)+"/a",{type:"action",pid:S.pid,action,payload:payload||{}});
+}
+
+function render(){
+  const v=el("view");
+  if(S.screen==="join"){ v.innerHTML=viewJoin(); return; }
+  const st=S.state;
+  if(!st){ v.innerHTML=`<h1>正在进入…</h1><div class="sub">房间码 ${esc(S.code)}</div>`; return; }
+  let h=`<div class="kicker"><span class="dot ${S.net==='ok'?'on':''}"></span>${esc(st.code)} · ${
+    st.phase==="lobby"?"等待开始":st.phase==="run"?"进行中":"结束"}</div>`;
+
+  // 我被点名：大卡片
+  if(S.myCall && Date.now()<S.callEnd){
+    h+=`<div class="callbox">
+      <div class="who">${st.you&&st.you.isGhost?"（你是鬼，别睁眼）":"点到你了"}</div>
+      <div class="act">${esc(S.myCall.text)}</div>
+      <div class="cd">马上做，8 秒内完成</div></div>`;
+  }
+
+  h+=`<div class="timer">${fmt(st.left)}</div>`;
+
+  if(st.phase==="lobby") h+=viewLobby(st);
+  else if(st.phase==="run") h+=viewRun(st);
+  else h+=viewOver(st);
+
+  if(S.err) h+=`<div class="warn">${esc(S.err)}</div>`;
+  v.innerHTML=h;
+}
+
+function fmt(s){ const m=Math.floor(Math.max(0,s)/60), r=Math.max(0,s)%60; return m+":"+String(r).padStart(2,"0"); }
+
+function viewJoin(){
+  return `<h1>蒙眼抓人</h1>
+  <div class="sub">一人蒙眼当鬼，其他人靠声音躲<br>程序会随机点名某台手机，那台手机会<b>震动 + 显示要做的动作</b></div>
+  <div class="card">
+    <div style="font-size:13px;color:var(--dim)">房间码（大家填一样的）</div>
+    <input id="code" placeholder="例如 m7k2" maxlength="6" value="${esc(localStorage.getItem('mg_last')||'')}">
+    <div style="font-size:13px;color:var(--dim);margin-top:12px">你的名字</div>
+    <input id="name" placeholder="小王" maxlength="8">
+    <button class="btn" onclick="joinRoom()">进入</button>
+    ${S.err?`<div class="warn">${esc(S.err)}</div>`:""}
+  </div>
+  <div class="card" style="font-size:12.5px;color:var(--dim);line-height:1.8">
+    <b style="color:var(--txt)">玩法</b><br>
+    1. 大家进同一个房间，第一个人是房主<br>
+    2. 房主点开始，程序随机指定一个人当鬼<br>
+    3. 鬼蒙眼、转三圈，其他人站 3–5 米内<br>
+    4. 每隔几秒，程序随机点一台手机：<b style="color:var(--gold)">那台手机会震动并显示动作</b><br>
+    5. 被点到的人必须马上做出来（学狗叫、拍手等），鬼靠声音抓<br>
+    6. 抓到谁，谁在自己手机上点「我被抓了」<br>
+    7. 抓到 2 个人换鬼，时间到结算
+  </div>`;
+}
+
+function viewLobby(st){
+  let h=`<div class="card"><div style="font-size:13px;color:var(--dim)">已进入（${st.players.length}）</div>
+    <div class="plist">`;
+  st.players.forEach(p=>{
+    const me=st.you&&p.pid===st.you.pid;
+    h+=`<div class="pitem ${me?"me":""}"><span class="nm">${esc(p.name)}${me?"（你）":""}</span>
+      <span class="tag">${p.pid===st.players[0].pid?"房主":""}</span></div>`;
+  });
+  h+=`</div></div>`;
+  if(st.you&&st.you.isHost){
+    h+=`<button class="btn" onclick="act('start')">开始（随机选鬼）</button>`;
+    h+=`<div class="hint">建议 4–8 人；至少 3 人</div>`;
+  } else {
+    h+=`<div class="card"><div class="big">等房主点开始</div></div>`;
+  }
+  return h;
+}
+
+function viewRun(st){
+  const me=st.you||{};
+  let h="";
+  if(me.isGhost){
+    h+=`<div class="card"><div class="kicker">你是鬼</div>
+      <div class="big">蒙上眼睛，转三圈<br>听声音抓人</div>
+      <div class="hint">抓到人后，让对方在自己手机上点「我被抓了」</div></div>`;
+  } else {
+    const c=st.players.find(p=>st.you&&p.pid===st.you.pid)||{};
+    h+=`<div class="card"><div class="big">你没被抓（${c.caught||0} 次）</div>
+      <div class="hint">手机震动并弹出大字时，立刻做那个动作</div>
+      <button class="btn ghost" style="margin-top:12px" onclick="act('caught')">我被抓了</button></div>`;
+  }
+  h+=`<div class="card"><div style="font-size:12.5px;color:var(--dim);margin-bottom:4px">记录</div>`;
+  (st.log||[]).slice().reverse().forEach(l=>h+=`<div class="hint" style="text-align:left">· ${esc(l)}</div>`);
+  h+=`</div>`;
+  if(me.isHost){
+    h+=`<button class="btn ghost small" onclick="act('freeze')">全体冻结 8 秒（鬼可以摸）</button>`;
+    h+=`<button class="btn ghost small" onclick="act('end')">结束本局</button>`;
+  }
+  return h;
+}
+
+function viewOver(st){
+  const rows=(st.players||[]).slice().sort((a,b)=>a.caught-b.caught);
+  let h=`<h1>本局结束</h1><div class="card"><div class="plist">`;
+  rows.forEach((r,i)=>{ h+=`<div class="pitem"><span class="nm">${i+1}. ${esc(r.name)}</span>
+    <span class="tag">被抓 ${r.caught} 次 · 当鬼 ${r.ghost} 次</span></div>`; });
+  h+=`</div></div>`;
+  if(st.you&&st.you.isHost) h+=`<button class="btn" onclick="act('again')">回大厅，再来一局</button>`;
+  return h;
+}
+
+/* 启动 */
+(function boot(){
+  const q = new URLSearchParams(location.search);
+  if(q.get("auto")){
+    S.code = (q.get("code")||"TEST").toUpperCase();
+    S.name = q.get("name") || "测试";
+    S.pid  = q.get("pid") || ("p"+Math.random().toString(36).slice(2,9));
+    S.screen = "lobby";
+    connectNet();
+    return;
+  }
+  render();
+})();
+</script>
+</body>
+</html>
