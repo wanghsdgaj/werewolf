@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:,">
 <title>王者挑战卡</title>
 <style>
   :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
@@ -277,45 +278,87 @@ function toggleEdit(){
   el("heroCount").textContent = S.heroes.length;
 }
 
+/* ================= 冲突检查 ================= */
+const BAOSMING = ["贤者的庇护","名刀·司命","血魔之怒","纯净苍穹"];
+
+function conflicts(c){
+  const bans = c.ban || [];
+  // 打野不能禁惩击
+  if(c.lane === "打野" && bans.includes("惩击")) return "打野不能禁惩击";
+  const items = [];
+  if(c.item) items.push([c.item, c.itemCat]);
+  if(c.item2) items.push([c.item2, c.item2Cat]);
+
+  if(c.noitem){
+    for(const [it, cat] of items){
+      if(c.noitem.includes("防御") && cat === "防御") return "禁令禁防御却必出防御装";
+      if(c.noitem.includes("鞋") && cat === "移动") return "禁令禁鞋却必出鞋";
+      if(c.noitem.includes("打野") && cat === "打野") return "禁令禁打野刀却必出打野刀";
+      if(c.noitem.includes("护甲") && cat === "防御") return "禁令禁护甲却必出防御装";
+      if(c.noitem.includes("保命") && BAOSMING.includes(it)) return "禁令禁保命装却必出保命装";
+    }
+  }
+  const tasks = [c.task, c.task2].filter(Boolean);
+  for(const t of tasks){
+    if(t.includes("不许买任何鞋")){
+      for(const [it, cat] of items) if(cat === "移动") return "任务不许买鞋却必出鞋";
+    }
+    if(t.includes("必须出两件防御装") && c.noitem && c.noitem.includes("防御"))
+      return "任务要两件防御 vs 禁令禁防御";
+    if(t.includes("不许碰自家红蓝") && c.lane === "打野")
+      return "打野不许碰野怪";
+  }
+  return null;
+}
+
 /* ================= 生成 ================= */
-function genOne(idx){
-  const c = { name: "玩家 " + (idx+1) };
-  if(S.opts.hero) c.hero = pick(S.heroes);
-  if(S.opts.lane) c.lane = pick(LANES);
-  if(S.opts.spell){
-    // 王者每人只能带一个召唤师技能：禁掉的那些不能带，只能从剩下的里挑一个
-    const n = S.level === 3 ? 3 : 1;
-    const pool = [...SPELLS].sort(()=>Math.random()-0.5);
-    c.ban = pool.slice(0, n);
-  }
-  if(S.opts.item){
-    const cat = pick(Object.keys(ITEMS));
-    c.item = pick(ITEMS[cat]) + "（" + cat + "）";
-    if(S.level === 3){
-      const cat2 = pick(Object.keys(ITEMS).filter(k=>k!==cat));
-      c.item2 = pick(ITEMS[cat2]) + "（" + cat2 + "）";
+function genOne(idx, lane, hero){
+  for(let attempt = 0; attempt < 40; attempt++){
+    const c = { name: "玩家 " + (idx+1) };
+    // 分路：由 generate() 洗好后传进来，保证一人一路
+    if(S.opts.lane) c.lane = lane || pick(LANES);
+    if(S.opts.hero) c.hero = hero || pick(S.heroes);
+    if(S.opts.spell){
+      const n = S.level === 3 ? 3 : 1;
+      const pool = [...SPELLS].sort(()=>Math.random()-0.5);
+      c.ban = pool.slice(0, n);
     }
-  }
-  if(S.opts.task){
-    const maxLv = S.level === 1 ? 1 : S.level === 2 ? 2 : 3;
-    const pool = TASKS.filter(t=>t[1] <= maxLv);
-    c.task = pick(pool)[0];
-    if(S.level === 3) c.task2 = pick(pool.filter(t=>t[0]!==c.task))[0];
-  }
-  if(S.opts.fun){
-    c.noitem = pick(NO_ITEM);
-    c.title = pick(TITLE);
-    if(S.level >= 2){
-      c.combo = pick(COMBO);
-      c.event = pick(EVENT);
+    if(S.opts.item){
+      const cat = pick(Object.keys(ITEMS));
+      c.item = pick(ITEMS[cat]); c.itemCat = cat;
+      if(S.level === 3){
+        const cat2 = pick(Object.keys(ITEMS).filter(k=>k!==cat));
+        c.item2 = pick(ITEMS[cat2]); c.item2Cat = cat2;
+      }
     }
+    if(S.opts.task){
+      const maxLv = S.level === 1 ? 1 : S.level === 2 ? 2 : 3;
+      const pool = TASKS.filter(t=>t[1] <= maxLv);
+      c.task = pick(pool)[0];
+      if(S.level === 3) c.task2 = pick(pool.filter(t=>t[0]!==c.task))[0];
+    }
+    if(S.opts.fun){
+      c.noitem = pick(NO_ITEM);
+      c.title = pick(TITLE);
+      if(S.level >= 2){
+        c.combo = pick(COMBO);
+        c.event = pick(EVENT);
+      }
+    }
+    if(!conflicts(c)) return c;   // 撞了就重抽
   }
-  return c;
+  return { name: "玩家 " + (idx+1), lane: lane || pick(LANES), hero: hero || pick(S.heroes) };
 }
 
 function generate(){
   S.cards = [];
-  for(let i=0;i<S.players;i++) S.cards.push(genOne(i));
+  // 分路洗牌：一人一路；超过 5 人才允许重复
+  const lanes = [...LANES].sort(()=>Math.random()-0.5);
+  const laneList = [];
+  for(let i=0;i<S.players;i++) laneList.push(lanes[i % LANES.length]);
+  // 英雄洗牌：不重复
+  const heroes = [...new Set(S.heroes)].sort(()=>Math.random()-0.5);
+  for(let i=0;i<S.players;i++) S.cards.push(genOne(i, laneList[i], heroes[i % heroes.length]));
   renderOut();
   window.scrollTo({top: 240, behavior:"smooth"});
 }
@@ -348,7 +391,7 @@ function renderOut(){
     if(c.lane) h += `<div class="lane">打 ${esc(c.lane)}</div>`;
     if(c.title) h += `<div class="line"><span class="k">本局称号</span><span class="v gold">${esc(c.title)}</span></div>`;
     if(c.ban) h += `<div class="line"><span class="k">禁用技能</span><span class="v red">${esc(c.ban.join("、"))}<br><span style="font-size:11.5px;color:var(--dim)">从剩下 ${SPELLS.length - c.ban.length} 个里挑一个带</span></span></div>`;
-    if(c.item) h += `<div class="line"><span class="k">必出装备</span><span class="v gold">${esc(c.item)}${c.item2?"<br>"+esc(c.item2):""}</span></div>`;
+    if(c.item) h += `<div class="line"><span class="k">必出装备</span><span class="v gold">${esc(c.item)}（${esc(c.itemCat||"")}）${c.item2?"<br>"+esc(c.item2)+"（"+esc(c.item2Cat||"")+"）":""}</span></div>`;
     if(c.noitem) h += `<div class="line"><span class="k">装备禁令</span><span class="v red">${esc(c.noitem)}</span></div>`;
     if(c.task) h += `<div class="line"><span class="k">局内任务</span><span class="v blue">${esc(c.task)}${c.task2?"<br>"+esc(c.task2):""}</span></div>`;
     if(c.combo) h += `<div class="line"><span class="k">连招限制</span><span class="v green">${esc(c.combo)}</span></div>`;
@@ -391,6 +434,30 @@ loadHeroes();
 renderSetup();
 el("heroCount").textContent = S.heroes.length;
 if(/auto=1/.test(location.search)) setTimeout(generate, 60);
+
+/* 自测：?selftest=1 跑 3000 张卡，统计冲突和重复 */
+if(/selftest=1/.test(location.search)){
+  setTimeout(function(){
+    var bad = 0, dupLane = 0, dupHero = 0, noJungle = 0, ROUNDS = 600;
+    var oldLv = S.level, oldP = S.players;
+    S.level = 3; S.players = 5;
+    for(var r=0;r<ROUNDS;r++){
+      generate();
+      var lanes = S.cards.map(function(c){return c.lane;});
+      var heroes = S.cards.map(function(c){return c.hero;});
+      if(new Set(lanes).size !== lanes.length) dupLane++;
+      if(new Set(heroes).size !== heroes.length) dupHero++;
+      if(lanes.indexOf("打野") < 0) noJungle++;
+      S.cards.forEach(function(c){ if(conflicts(c)) bad++; });
+    }
+    S.level = oldLv; S.players = oldP; S.cards = [];
+    var msg = "共 " + (ROUNDS*5) + " 张卡｜冲突 " + bad + " 次｜分路重复 " + dupLane +
+              "/" + ROUNDS + " 局｜英雄重复 " + dupHero + "/" + ROUNDS + " 局｜无打野 " + noJungle + "/" + ROUNDS + " 局";
+    document.getElementById("out").innerHTML =
+      "<div style=\"padding:16px;font-size:14px;line-height:1.9\">" + msg + "</div>";
+    document.title = "SELFTEST|" + msg;
+  }, 200);
+}
 </script>
 </body>
 </html>
