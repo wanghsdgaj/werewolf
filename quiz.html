@@ -1285,6 +1285,37 @@ function turnInitSwitch(){
 }
 
 turnInitSwitch();
+
+/* 记录一局（本机） */
+function recordGameStat(gameId, text){
+  try{
+    let g = {};
+    try{ g = JSON.parse(localStorage.getItem("game_stats") || "{}") || {}; }catch(e){ g = {}; }
+    const cur = g[gameId] || { plays:0 };
+    g[gameId] = { plays:(cur.plays||0) + 1, lastAt: Date.now(), lastText: text || "" };
+    localStorage.setItem("game_stats", JSON.stringify(g));
+    let r = [];
+    try{ r = JSON.parse(localStorage.getItem("game_recent_v1") || "[]") || []; }catch(e){ r = []; }
+    r.unshift({ at: Date.now(), game: gameId, text: text || "" });
+    localStorage.setItem("game_recent_v1", JSON.stringify(r.slice(0, 20)));
+  }catch(e){}   // 无痕模式静默跳过
+}
+
+
+/* 每局只记一次 */
+if(!window.__recHook){
+  window.__recHook = setInterval(function(){
+    try{
+      if(S.isHost && S.state && S.state.phase === "gameover" && !window.__recDone){
+        window.__recDone = true;
+        const rp = window.__report || (S.state && S.state.report);
+        const top = rp && rp.rows && rp.rows[0];
+        recordGameStat("quiz", top ? (top.name + " " + top.score + " 分") : "一局结束");
+      }
+      if(S.state && S.state.phase !== "gameover") window.__recDone = false;
+    }catch(e){}
+  }, 1000);
+}
 </script>
 </body>
 </html>
