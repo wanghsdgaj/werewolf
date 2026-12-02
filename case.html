@@ -8,18 +8,25 @@
 <title>一案三分钟</title>
 <style>
   :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
-    --dim:#8b9bb0;--accent:#e8622c;--gold:#f0b429;--ok:#27ae60;--red:#c0392b;}
+    --dim:#8b9bb0;--accent:#e8622c;--gold:#f0b429;--ok:#27ae60;--red:#c0392b;
+    --ease:cubic-bezier(.2,.8,.2,1);}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
-  body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#1b2735,#0d1117 65%);
+  html,body{min-height:100svh;}
+  body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#1b2735,#0d1117 60%);
     color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-    padding:12px 12px calc(26px + env(safe-area-inset-bottom));min-height:100vh;}
+    padding:12px 12px calc(26px + env(safe-area-inset-bottom));}
   h1{font-size:19px;margin:4px 0 2px;text-align:center;letter-spacing:1px;}
   .sub{text-align:center;color:var(--dim);font-size:12.5px;margin-bottom:12px;line-height:1.6;}
-  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#666;margin-right:6px;}
-  .dot.on{background:var(--ok);} .dot.off{background:var(--red);}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#666;margin-right:6px;
+    transition:background .3s var(--ease);}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 4px rgba(39,174,96,.18);}
+  .dot.off{background:var(--red);}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;
+    transition:box-shadow 4s ease-in-out;}
   .btn{display:block;width:100%;min-height:48px;padding:13px;border-radius:12px;border:none;
-    background:var(--accent);color:#fff;font-size:16px;font-weight:600;margin-top:10px;}
+    background:var(--accent);color:#fff;font-size:16px;font-weight:600;margin-top:10px;
+    transition:transform 80ms var(--ease), background 120ms;}
+  .btn:active{transform:scale(.97);}
   .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);}
   .btn.small{min-height:40px;padding:9px;font-size:14px;}
   .btn:disabled{opacity:.4;}
@@ -27,25 +34,35 @@
     background:var(--card2);color:var(--txt);font-size:16px;outline:none;margin-top:8px;}
   .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;}
   .chip{padding:7px 12px;border-radius:20px;background:var(--card2);border:1px solid var(--line);
-    font-size:13px;color:var(--dim);}
+    font-size:13px;color:var(--dim);transition:all .18s var(--ease);}
   .chip.on{background:#2a2415;border-color:var(--gold);color:var(--gold);}
-  .scard{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:9px;}
+  .scard{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:9px;
+    transition:border-color .18s, background .18s, transform .18s var(--ease);}
   .scard.on{border-color:var(--accent);background:#251a15;}
   .scard .t{font-size:16px;font-weight:700;}
   .scard .m{font-size:12px;color:var(--dim);margin-top:4px;line-height:1.6;}
-  .scard .b{font-size:13.5px;color:var(--txt);margin-top:8px;line-height:1.7;}
-  .seg{font-size:16px;line-height:1.95;text-align:left;}
+  .scard .b{font-size:13.5px;margin-top:8px;line-height:1.7;}
+  .seg{font-size:16px;line-height:1.95;}
   .pager{display:flex;justify-content:space-between;align-items:center;margin-top:12px;
     font-size:12px;color:var(--dim);}
   .big{text-align:center;font-size:17px;line-height:1.7;}
-  .huge{text-align:center;font-size:24px;font-weight:800;line-height:1.5;color:var(--gold);}
-  .timer{text-align:center;font-size:30px;font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums;}
+  .huge{text-align:center;font-size:26px;font-weight:800;line-height:1.5;color:var(--gold);}
+  .timer{text-align:center;font-size:30px;font-weight:800;color:var(--gold);
+    font-variant-numeric:tabular-nums;transition:color .3s;display:inline-block;}
+  .timerwrap{text-align:center;padding:2px 0 6px;}
+  .timer.dim{color:#6b7787;}
+  .timer.hot{color:var(--red);animation:pulse .9s infinite;}
+  .timer.warn2{color:var(--gold);animation:pulse 1.2s infinite;}
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
   .kicker{text-align:center;font-size:12px;color:var(--gold);letter-spacing:2px;margin-bottom:6px;}
   .warn{color:#ffb4a2;font-size:13px;text-align:center;line-height:1.7;margin-top:8px;}
   .hint{font-size:12px;color:var(--dim);text-align:center;line-height:1.7;margin-top:6px;}
   .code{font-size:38px;font-weight:800;letter-spacing:8px;text-align:center;color:var(--gold);}
-  .clue{padding:10px 12px;border-radius:10px;background:var(--card2);margin-bottom:8px;
-    font-size:14px;line-height:1.75;border-left:3px solid var(--gold);}
+  .clue{padding:10px 12px 10px 14px;border-radius:10px;background:var(--card2);margin-bottom:8px;
+    font-size:14px;line-height:1.75;position:relative;
+    border:1px solid rgba(255,255,255,.05);
+    background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.02) 0 8px,transparent 8px 16px);}
+  .clue.old{opacity:.75;border-left:3px solid var(--accent);}
   .clue .by{display:block;font-size:11.5px;color:var(--dim);margin-top:5px;}
   .row{display:flex;gap:8px;}
   .row>*{flex:1;}
@@ -58,11 +75,44 @@
   .rh:last-child{border:none;}
   .rh b{color:var(--gold);}
   .hidden{display:none!important;}
+  /* 视图进场 */
+  .view-in{animation:vin .22s var(--ease) both;}
+  @keyframes vin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  /* 阶段卡 */
+  .stagecard{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    pointer-events:none;z-index:60;}
+  .stagecard .inner{background:rgba(22,29,38,.96);border:1px solid var(--line);border-radius:16px;
+    padding:20px 26px;max-width:86%;text-align:center;animation:sc 1.8s var(--ease) both;}
+  .stagecard .t{font-size:24px;font-weight:800;letter-spacing:2px;color:var(--gold);}
+  .stagecard .d{font-size:13px;color:var(--dim);margin-top:8px;line-height:1.7;}
+  @keyframes sc{0%{opacity:0;transform:translateY(8px) scale(.98)}
+    18%{opacity:1;transform:none}82%{opacity:1;transform:none}100%{opacity:0;transform:none}}
+  /* 旁白 */
+  .narr{background:linear-gradient(180deg,#1a222d,#141b24);border-left:3px solid var(--gold);
+    border-radius:10px;padding:11px 13px;font-size:14px;line-height:1.85;color:#e7e0d2;}
+  .narr .lb{font-size:10.5px;color:var(--dim);letter-spacing:2px;margin-bottom:4px;}
+  /* 顶部断线红条 */
+  .banner{position:fixed;left:0;right:0;top:0;height:0;overflow:hidden;background:#7d2118;
+    color:#fff;font-size:12.5px;display:flex;align-items:center;justify-content:center;z-index:80;
+    transition:height .2s var(--ease);}
+  .banner.show{height:32px;animation:shake .3s var(--ease);}
+  @keyframes shake{0%,100%{transform:none}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+  .mutebtn{position:fixed;right:10px;top:8px;z-index:70;background:rgba(29,39,51,.9);
+    border:1px solid var(--line);color:var(--txt);border-radius:20px;padding:6px 10px;font-size:12px;}
+  .flipwrap{perspective:800px;}
+  .flip{animation:flipin .6s var(--ease) both;}
+  @keyframes flipin{0%{transform:rotateY(0)}50%{transform:rotateY(90deg)}100%{transform:rotateY(0)}}
+  @media (prefers-reduced-motion: reduce){
+    *{animation-duration:0s!important;animation-iteration-count:1!important;transition-duration:0s!important;}
+  }
 </style>
 </head>
 <body>
-<div id="view"></div>
-<div id="errbox" style="display:none;position:fixed;left:8px;right:8px;top:8px;padding:10px;
+<div class="banner" id="banner"></div>
+<button class="mutebtn" id="mutebtn" onclick="toggleMute()">🔊</button>
+<div id="view" class="view-in"></div>
+<div id="stage" class="stagecard hidden"></div>
+<div id="errbox" style="display:none;position:fixed;left:8px;right:8px;bottom:8px;padding:10px;
   background:#3a1717;border:1px solid var(--red);border-radius:10px;color:#ffd9c9;font-size:12px;z-index:99"></div>
 <script>
 try{ document.title = "C|boot"; }catch(e){}
@@ -71,7 +121,7 @@ window.onerror = function(m, src, line){
     b.textContent = "出错了：" + m + "（第 " + line + " 行）"; }catch(e){}
 };
 
-/* ===== 剧本库（数据，引擎只读不写死剧情） ===== */
+/* ===== 剧本库（数据） ===== */
 const SCRIPT_LIB = [
   /* ================= 本 1 · 悬疑 · 简单 ================= */
   {
@@ -453,6 +503,46 @@ const SCRIPT_LIB = [
   }
 ];
 
+/* ===== 旁白（按本 id） ===== */
+const NARRATION = {
+  blackout19: {
+    open:"周五晚上八点，山里刚下过雨。你们五个人围在院子里的烧烤架旁边，谁也没有想到，十九分钟之后，会有人躺在那张石桌旁边。",
+    read:"21:00，灯全灭了。整栋楼只剩下手机的光。",
+    clue1:"院子里的东西还保持着当时的模样。你们重新走了一遍现场。",
+    clue2:"每个人都说了一小段。真话和谎话混在一起，听起来都很像真的。",
+    discuss:"把你知道的、和你不想说的，各放一半在桌上。",
+    vote:"天快亮了，警察还有二十分钟到。指一个人。",
+    reveal:"石桌的桌角，比任何一句证词都诚实。"
+  },
+  bed7: {
+    open:"这条山路在地图上没有名字。客栈的招牌被雨泡得发白，只剩三个字还看得清：云顶栈。",
+    read:"夜里两点，走廊的灯自己亮了。第六张床的被子，又乱了。",
+    clue1:"你们打着手电，一间一间地看。井在最后面。",
+    clue2:"每个人都听见了一点什么。拼起来，才是一整晚。",
+    discuss:"有些事，十年前就该说出口。",
+    vote:"天亮之前，说出那个名字。",
+    reveal:"井口盖着的不是石头，是十年。"
+  },
+  moment: {
+    open:"毕业旅行的最后一晚。大鹏说，他要在班级群发一条东西，「发完这四年就算翻篇了」。",
+    read:"凌晨两点，他站在客厅里，手里举着一台黑屏的手机。",
+    clue1:"客厅的灯还亮着，插线板被挪到了沙发后面。",
+    clue2:"五个人各自说了一段，没有一个人说的和另一个人对得上。",
+    discuss:"有些截图，比毕业照留得久。",
+    vote:"谁动了手？",
+    reveal:"五年前那封举报信，最后停在一个签字上。"
+  },
+  incense: {
+    open:"民国二十三年的秋夜，沈家祠堂的灯笼一盏盏亮起来。族规刻在门楣上：祭祖，两炷香。",
+    read:"亥时，供桌上的香，多了一炷。",
+    clue1:"祠堂里没有风，香却灭了。",
+    clue2:"下人们不敢多说，只说了一句又一句不相干的话。",
+    discuss:"祖宗听得见，你们也听得见。",
+    vote:"族里的事，族里了。",
+    reveal:"第三炷香是给还魂的人点的。今夜，确实有人回来了。"
+  }
+};
+
 /* ===== MQTT ===== */
 const BROKERS = ["wss://broker.hivemq.com:8884/mqtt","wss://broker.emqx.io:8084/mqtt","wss://test.mosquitto.org:8081/mqtt"];
 const PREFIX = "ww10/";
@@ -463,7 +553,7 @@ class MiniMqtt{
     this.onMessage = onMessage || function(){};
     this.onStatus = onStatus || function(){};
     this.ws = null; this.connected = false; this.subs = new Set();
-    this.retry = 0; this.fails = 0;
+    this.retry = 0; this.fails = 0; this.reconnects = 0;
   }
   connect(){
     const self = this;
@@ -477,7 +567,8 @@ class MiniMqtt{
     this.ws.onmessage = function(ev){ self._handle(new Uint8Array(ev.data)); };
     this.ws.onclose = function(){
       self.connected = false; clearInterval(self.ping); self.onStatus("closed");
-      self.fails++; if(self.fails >= 3){ brokerIdx = (brokerIdx+1) % BROKERS.length; self.fails = 0; }
+      self.fails++; self.reconnects++;
+      if(self.fails >= 3){ brokerIdx = (brokerIdx+1) % BROKERS.length; self.fails = 0; }
       setTimeout(function(){ self.connect(); }, Math.min(8000, 800*(++self.retry)));
     };
     this.ws.onerror = function(){ self.onStatus("error"); };
@@ -530,185 +621,222 @@ class MiniMqtt{
 /* ===== 状态 ===== */
 const S = { screen:"join", pid:"", name:"", code:"", net:"", isHost:false, hostPid:"",
   hostSeen:false, enterAt:0, state:null, lastStateAt:0, err:"", mq:null,
-  claimTimer:null, hb:null, healTimer:null, page:0 };
+  claimTimer:null, hb:null, healTimer:null, page:0, mute:false, offs:0, lastPhase:"", stageShown:"" };
 const el = id => document.getElementById(id);
 const esc = s => String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const rnd = n => Math.floor(Math.random()*n);
 const ph = c => PREFIX + c;
 const CATS = ["全部","悬疑","恐怖","校园","民国"];
+const STAGE_TITLE = { read:"读本", clue1:"第一轮线索", clue2:"第二轮线索", discuss:"自由讨论", vote:"投票", reveal:"真相" };
+const STAGE_ASK = { read:"只有你能看到自己的卡，慢慢读", clue1:"看清每一条物证，别急着说话",
+  clue2:"证词会一条条出现，注意时间", discuss:"说出你想说的，藏住你不想说的",
+  vote:"指一个人", reveal:"看看你猜对没有" };
 
 let ac = null;
 function unlockAudio(){ try{ if(!ac){ const AC=window.AudioContext||window.webkitAudioContext; if(AC) ac=new AC(); }
   if(ac && ac.state === "suspended") ac.resume(); }catch(e){} }
-function beep(f,d){ try{ unlockAudio(); if(!ac) return;
-  const o=ac.createOscillator(), g=ac.createGain(); o.frequency.value=f||700;
-  o.connect(g); g.connect(ac.destination);
-  g.gain.setValueAtTime(.15, ac.currentTime);
-  g.gain.exponentialRampToValueAtTime(.001, ac.currentTime+(d||180)/1000);
-  o.start(); o.stop(ac.currentTime+(d||180)/1000); }catch(e){} }
-function flash(){ try{ const b=document.body; let n=0;
-  const t=setInterval(function(){ b.style.background=(n%2===0)?"#3a1a10":""; if(++n>5){clearInterval(t);b.style.background="";} },200); }catch(e){} }
-function ping(){ beep(900,120); try{ if(navigator.vibrate) navigator.vibrate(80); }catch(e){} flash(); }
+function beep(f,d){
+  if(S.mute) return;
+  try{ unlockAudio(); if(!ac) return;
+    const o=ac.createOscillator(), g=ac.createGain(); o.type="sine"; o.frequency.value=f||700;
+    o.connect(g); g.connect(ac.destination);
+    g.gain.setValueAtTime(.2, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001, ac.currentTime+(d||180)/1000);
+    o.start(); o.stop(ac.currentTime+(d||180)/1000); }catch(e){}
+}
+function toggleMute(){
+  S.mute = !S.mute;
+  try{ localStorage.setItem("cs_mute", S.mute ? "1" : "0"); }catch(e){}
+  el("mutebtn").textContent = S.mute ? "🔇" : "🔊";
+}
+try{ S.mute = localStorage.getItem("cs_mute") === "1"; }catch(e){}
 document.addEventListener("click", unlockAudio, {once:true});
 
-/* ===== 房主端 ===== */
+/* ===== 房主：时间轴 ===== */
 const R = { code:null, phase:"lobby", players:[], script:null, filter:"全部",
-  assigned:{}, clues:[], clueIdx:0, votes:{}, deadline:0, t:null, readout:null,
-  revealAt:0, tie:null, tieRound:0 };
+  assigned:{}, timeline:[], votes:{}, tie:null, tieRound:0, startedAt:0, t:null,
+  readout:null, voteResult:null, paused:false, pausedAt:0, pausedTotal:0, ahead:0 };
 
 function byPid(pid){ return R.players.filter(function(p){ return p.pid===pid; })[0]; }
-function roleOf(pid){ const id = R.assigned[pid]; if(!id || !R.script) return null;
-  return R.script.roles.filter(function(r){ return r.id === id; })[0] || null; }
+function roleOf(pid){ if(!R.script) return null; const id=R.assigned[pid];
+  return R.script.roles.filter(function(r){ return r.id===id; })[0] || null; }
 function metaOf(s){
   return { id:s.id, title:s.title, cat:s.cat, cover:s.cover, tag:s.tag, brief:s.brief,
-    players:s.players, minutes:s.minutes, level:s.level, roleNames: s.roles.map(function(r){ return r.name; }) };
+    players:s.players, minutes:s.minutes, level:s.level, roleNames:s.roles.map(function(r){return r.name;}) };
+}
+function now(){ return Date.now() + R.ahead; }
+
+/* 生成绝对时间轴 */
+function buildTimeline(){
+  const t = R.script.timing || {};
+  const readS = (t.read||180)*1000, disS = (t.discuss||180)*1000, voteS = (t.vote||60)*1000;
+  let cur = now() + 4000;               // 留 4 秒给"开场旁白"
+  const tl = [];
+  const push = function(phase, dur, items){
+    const st = cur, en = st + dur, it = items || [];
+    tl.push({ phase:phase, startsAt:st, endsAt:en, items:it });
+    cur = en;
+    return { st:st, en:en };
+  };
+  const openEnd = cur;                   // 开场卡期间没有阶段
+  push("read", readS);
+  const c1 = R.script.clues1, c2 = R.script.clues2;
+  const gap1 = 22000, gap2 = 15000;
+  let items1 = [];
+  for(let i=0;i<c1.length;i++) items1.push({ at: cur + i*gap1, idx:i });
+  push("clue1", Math.max(60000, c1.length*gap1 + 12000), items1);
+  let items2 = [];
+  for(let i=0;i<c2.length;i++) items2.push({ at: cur + i*gap2, idx:i });
+  push("clue2", Math.max(50000, c2.length*gap2 + 12000), items2);
+  push("discuss", disS);
+  push("vote", voteS);
+  push("reveal", 600000);
+  R.timeline = tl;
+  R.startedAt = Date.now();
+  R.openEnd = openEnd;
+}
+
+/* 补课式推进：只更新阶段，不改时间戳 */
+function hostTick(){
+  if(!S.isHost || !R.script || R.phase === "lobby" || R.paused) return;
+  const n = now();
+  const st = phaseAt(n);
+  if(st && st.phase !== R.phase){
+    R.phase = st.phase;
+    broadcast();
+  }
+  // 投票阶段：全投完提前进真相
+  if(R.phase === "vote"){
+    const votes = Object.keys(R.votes).length;
+    if(votes >= R.players.length){
+      finishVote(true);
+      return;
+    }
+    if(n >= (st ? st.endsAt : 0)) finishVote(false);
+  }
+}
+function phaseAt(n){
+  let cur = null;
+  R.timeline.forEach(function(s){ if(n >= s.startsAt && n < s.endsAt) cur = s; });
+  return cur;
 }
 function startGame(){
   if(!R.script) return "先选一个本";
   if(R.players.length !== R.script.players)
     return "这个本要 " + R.script.players + " 人，现在 " + R.players.length + " 人";
   assignRoles();
+  R.votes = {}; R.tie = null; R.tieRound = 0; R.voteResult = null; R.readout = null;
+  R.paused = false; R.pausedTotal = 0; R.ahead = 0;
+  buildTimeline();
   R.phase = "read";
-  R.clues = []; R.clueIdx = 0; R.votes = {}; R.tie = null; R.tieRound = 0; R.readout = null;
-  R.deadline = Date.now() + (R.script.timing.read || 180)*1000;
-  broadcast(); armTimer();
+  broadcast();
+  if(!R.t) R.t = setInterval(hostTick, 2000);
   return null;
 }
 function assignRoles(){
-  const roles = R.script.roles.slice();
-  // 凶手优先给房主（房主本来就能看到全部数据）
   const killerName = R.script.truth.killer;
+  const roles = R.script.roles.slice();
   let kIdx = -1;
   roles.forEach(function(r,i){ if(r.name === killerName) kIdx = i; });
   const rest = roles.filter(function(r,i){ return i !== kIdx; });
-  for(let i=rest.length-1;i>0;i--){ const j=rnd(i+1); const t=rest[i]; rest[i]=rest[j]; rest[j]=t; }
+  for(let i=rest.length-1;i>0;i--){ const j=rnd(i+1); const tt=rest[i]; rest[i]=rest[j]; rest[j]=tt; }
   R.assigned = {};
-  const hostPid = R.players[0].pid;
-  R.assigned[hostPid] = roles[kIdx] ? roles[kIdx].id : rest.pop().id;
-  const others = R.players.slice(1);
-  others.forEach(function(p, i){
-    const r = rest[i] || rest[rest.length-1];
-    R.assigned[p.pid] = r.id;
-  });
+  R.assigned[R.players[0].pid] = roles[kIdx] ? roles[kIdx].id : rest.pop().id;
+  R.players.slice(1).forEach(function(p, i){ R.assigned[p.pid] = (rest[i] || rest[rest.length-1]).id; });
 }
-function armTimer(){
-  clearTimeout(R.t);
-  if(R.phase === "read"){
-    R.t = setTimeout(function(){ if(R.phase === "read"){ R.phase = "clue1"; R.clueIdx = 0; R.deadline = 0; broadcast(); } },
-      Math.max(1000, R.deadline - Date.now()));
-  } else if(R.phase === "discuss"){
-    R.t = setTimeout(function(){ if(R.phase === "discuss"){ R.phase = "vote"; R.votes = {}; R.deadline = Date.now()+60000; broadcast(); } },
-      Math.max(1000, R.deadline - Date.now()));
-  } else if(R.phase === "vote"){
-    R.t = setTimeout(function(){ if(R.phase === "vote") finishVote(); },
-      Math.max(1000, R.deadline - Date.now()));
-  }
-}
-function nextClue(){
-  if(R.phase === "read"){ R.phase = "clue1"; R.clueIdx = 0; }
-  const arr = R.phase === "clue1" ? R.script.clues1 : R.script.clues2;
-  if(R.clueIdx >= arr.length){
-    if(R.phase === "clue1"){ R.phase = "clue2"; R.clueIdx = 0; broadcast(); return; }
-    R.phase = "discuss"; R.deadline = Date.now() + (R.script.timing.discuss||180)*1000;
-    broadcast(); armTimer(); return;
-  }
-  const c = arr[R.clueIdx];
-  R.clues.push({ text:c.text, by:c.by || null });
-  R.clueIdx++;
-  if(R.clueIdx >= arr.length && R.phase === "clue2"){
-    // 最后一条发完，留给人看一眼
-  }
-  ping();
-  broadcast();
-}
-function finishVote(){
-  clearTimeout(R.t);
+function finishVote(early){
   const tally = {};
-  Object.keys(R.votes).forEach(function(k){
-    const v = R.votes[k]; if(!v) return;
-    tally[v] = (tally[v]||0) + 1;
-  });
-  const ent = Object.keys(tally).map(function(k){ return [k, tally[k]]; })
-    .sort(function(a,b){ return b[1]-a[1]; });
-  if(!ent.length){ R.phase = "discuss"; R.deadline = Date.now()+60000; broadcast(); armTimer(); return; }
-  const top = ent[0][1], tops = ent.filter(function(e){ return e[1]===top; });
-  if(tops.length > 1 && R.tieRound === 0){
-    R.tie = tops.map(function(e){ return e[0]; });
-    R.tieRound = 1; R.phase = "vote"; R.votes = {}; R.deadline = Date.now()+60000;
-    broadcast(); armTimer(); return;
+  Object.keys(R.votes).forEach(function(k){ const v=R.votes[k]; if(v){ tally[v]=(tally[v]||0)+1; } });
+  const ent = Object.keys(tally).map(function(k){ return [k, tally[k]]; }).sort(function(a,b){ return b[1]-a[1]; });
+  const top = ent.length ? ent[0][1] : 0;
+  const tops = ent.filter(function(e){ return e[1]===top; }).map(function(e){ return e[0]; });
+  const tieNow = tops.length > 1;
+  if(tieNow && R.tieRound === 0){
+    R.tie = tops; R.tieRound = 1; R.votes = {};
+    // 加时：把 vote 阶段延长 60 秒
+    const st = phaseAt(now());
+    if(st) st.endsAt = now() + 60000;
+    broadcast();
+    return;
   }
-  R.phase = "reveal"; R.deadline = 0; R.revealAt = Date.now();
-  R.voteResult = { tally:tally, top: tops.map(function(e){ return e[0]; }), tie: tops.length>1 };
+  R.phase = "reveal";
+  // 提前进入：把 reveal 阶段挪到现在
+  const n = now();
+  R.timeline.forEach(function(s){ if(s.phase === "reveal"){ s.startsAt = n; s.endsAt = n + 600000; } });
+  R.voteResult = { tally:tally, tops:tops, tie:tieNow, noOne: tieNow && R.tieRound >= 1,
+    notVoted: R.players.filter(function(p){ return !R.votes[p.pid]; }).map(function(p){ return p.name; }) };
   broadcast();
 }
 function hostAction(pid, action, payload){
   if(action === "filter"){ R.filter = payload.cat || "全部"; broadcast(); return null; }
   if(action === "select"){
+    if(R.phase !== "lobby") return "已经开始，不能换本";
     const s = SCRIPT_LIB.filter(function(x){ return x.id === payload.id; })[0];
     if(!s) return "没找到这个本";
-    if(R.phase !== "lobby") return "已经开始，不能换本";
     R.script = s; broadcast(); return null;
   }
   if(action === "start") return startGame();
-  if(action === "clue"){ nextClue(); return null; }
-  if(action === "toDiscuss"){ R.phase = "discuss"; R.deadline = Date.now()+(R.script.timing.discuss||180)*1000; broadcast(); armTimer(); return null; }
-  if(action === "toVote"){ R.phase = "vote"; R.votes = {}; R.deadline = Date.now()+60000; broadcast(); armTimer(); return null; }
-  if(action === "vote"){ return hostVote(pid, payload.target); }
-  if(action === "readDone"){ R.players.forEach(function(p){ if(p.pid===pid) p.readDone = true; }); broadcast(); return null; }
-  if(action === "readout"){
-    const role = roleOf(payload.pid);
-    if(!role) return "找不到这个人的角色";
-    R.readout = { name: role.name, text: role.segs[0] };
+  if(action === "vote"){
+    const st = phaseAt(now());
+    if(!st || st.phase !== "vote") return "现在不是投票阶段";
+    if(payload.target === pid) return "不能投自己";
+    if(R.tie && R.tieRound === 1 && R.tie.indexOf(payload.target) < 0) return "加时只能投平票的人";
+    R.votes[pid] = payload.target;
     broadcast();
-    setTimeout(function(){ R.readout = null; broadcast(); }, 25000);
+    if(Object.keys(R.votes).length >= R.players.length) setTimeout(function(){ finishVote(true); }, 400);
     return null;
   }
-  if(action === "again"){ R.phase="lobby"; R.script=null; R.assigned={}; R.clues=[]; R.votes={}; clearTimeout(R.t); broadcast(); return null; }
-  return null;
-}
-function hostVote(pid, target){
-  if(R.phase !== "vote") return "现在不是投票阶段";
-  if(target === pid) return "不能投自己";
-  if(R.tie && R.tieRound === 1 && R.tie.indexOf(target) < 0) return "加时只能投平票的人";
-  R.votes[pid] = target;
-  broadcast();
-  const aliveN = R.players.length;
-  if(Object.keys(R.votes).length >= aliveN){ clearTimeout(R.t); R.t = setTimeout(finishVote, 500); }
+  if(action === "skip"){
+    const st = phaseAt(now());
+    if(st){ st.endsAt = now() + 500; hostTick(); }
+    return null;
+  }
+  if(action === "pause"){
+    if(!R.paused){
+      R.paused = true; R.pausedAt = Date.now();
+    } else {
+      R.paused = false;
+      R.pausedTotal += Date.now() - R.pausedAt;
+      // 暂停期间时间轴整体后移
+      const shift = Date.now() - R.pausedAt;
+      R.timeline.forEach(function(s){ s.startsAt += shift; s.endsAt += shift; });
+    }
+    broadcast(); return null;
+  }
+  if(action === "again"){
+    R.phase = "lobby"; R.script = null; R.assigned = {}; R.votes = {};
+    R.timeline = []; if(R.t) { clearInterval(R.t); R.t = null; }
+    broadcast(); return null;
+  }
   return null;
 }
 
 function viewFor(pid){
   const role = roleOf(pid);
-  const killerName = R.script ? R.script.truth.killer : null;
   const base = {
-    code:R.code, phase:R.phase, filter:R.filter,
+    code:R.code, phase:R.phase, filter:R.filter, paused:R.paused,
+    timeline: R.timeline, serverNow: now(),
     script: R.script ? metaOf(R.script) : null,
-    lib: SCRIPT_LIB.map(metaOf),          // 只下发元数据
-    players: R.players.map(function(p){ return { pid:p.pid, name:p.name, readDone:!!p.readDone }; }),
+    lib: SCRIPT_LIB.map(metaOf),
+    narration: R.script ? (NARRATION[R.script.id] || { open: R.script.brief }) : null,
+    players: R.players.map(function(p){ return { pid:p.pid, name:p.name }; }),
     you: byPid(pid) ? { pid:pid, name:byPid(pid).name,
       isHost:(R.players[0] && R.players[0].pid===pid) } : null,
-    clues: R.clues, clueAt: R.clueIdx,
-    clueTotal: R.script ? (R.phase === "clue1" ? R.script.clues1.length : R.script.clues2.length) : 0,
+    clues1: R.script ? R.script.clues1 : [], clues2: R.script ? R.script.clues2 : [],
     myRole: role ? { name:role.name, tag:role.tag, outfit:role.outfit,
-                     segs:role.segs, secret:role.secret, goal:role.goal } : null,
-    deadline: R.deadline, serverNow: Date.now(),
-    readout: R.readout, votesCount: Object.keys(R.votes).length,
-    myVote: R.votes[pid] || null,
-    myTarget: null
+      segs:role.segs, secret:role.secret, goal:role.goal } : null,
+    votesCount: Object.keys(R.votes).length, myVote: R.votes[pid] || null,
+    tie: R.tie, tieRound: R.tieRound
   };
   if(R.phase === "reveal" && R.script){
-    base.truth = {
-      killer: killerName,
-      label: R.script.truth.verdictLabel || "凶手",
-      timeline: R.script.truth.timeline,
-      explain: R.script.truth.explain,
-      redHerrings: R.script.truth.redHerrings,
-      result: R.voteResult,
+    base.truth = { killer:R.script.truth.killer,
+      label:R.script.truth.verdictLabel || "凶手",
+      timeline:R.script.truth.timeline, explain:R.script.truth.explain,
+      redHerrings:R.script.truth.redHerrings, result:R.voteResult,
       secrets: R.script.roles.map(function(r){
         const p = R.players.filter(function(pp){ return R.assigned[pp.pid] === r.id; })[0];
-        return { name:r.name, player: p ? p.name : "—", secret:r.secret };
-      })
-    };
+        return { name:r.name, player:p?p.name:"—", secret:r.secret };
+      }) };
   }
   return base;
 }
@@ -717,7 +845,7 @@ function broadcast(){
   R.players.forEach(function(p){
     S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: viewFor(p.pid) });
   });
-  S.state = viewFor(S.pid); S.lastStateAt = Date.now();
+  S.state = viewFor(S.pid); S.lastStateAt = Date.now(); S.offs = 0;
   render();
 }
 
@@ -738,6 +866,7 @@ function onReady(){
   S.mq.subscribe(ph(S.code)+"/a");
   beat(); if(S.hb) clearInterval(S.hb); S.hb = setInterval(beat, 2000);
   startClaim(); startHeal(); requestJoin();
+  requestWakeLock();
 }
 function beat(){ if(S.mq && S.code) S.mq.publish(ph(S.code)+"/h",
   { type:"hello", pid:S.pid, name:S.name, isHost:!!S.isHost, ts:Date.now() }); }
@@ -766,6 +895,19 @@ function startHeal(){
     }
   }, 3000);
 }
+/* 屏幕常亮 */
+let wakeLock = null;
+function requestWakeLock(){
+  if(!S.isHost) return;
+  try{
+    if(navigator.wakeLock && navigator.wakeLock.request){
+      navigator.wakeLock.request("screen").then(function(w){ wakeLock = w; }).catch(function(){});
+    }
+  }catch(e){}
+}
+document.addEventListener("visibilitychange", function(){
+  if(document.visibilityState === "visible" && S.isHost) requestWakeLock();
+});
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
   if(topic === ph(S.code)+"/h" && msg.type === "hello"){
@@ -782,13 +924,14 @@ function onMsg(topic, msg){
   }
   if(S.isHost && topic === ph(S.code)+"/a"){
     if(msg.type === "join"){
-      const exist = byPid(msg.pid);
-      if(!exist && R.players.length < 8) R.players.push({ pid:msg.pid, name:msg.name, readDone:false });
+      if(!byPid(msg.pid) && R.players.length < 8) R.players.push({ pid:msg.pid, name:msg.name });
       broadcast(); return;
     }
     if(msg.type === "sync"){ broadcast(); return; }
     if(msg.type === "action"){
-      const err = hostAction(msg.pid, msg.action, msg.payload||{});
+      let err = null;
+      try{ err = hostAction(msg.pid, msg.action, msg.payload||{}); }
+      catch(e){ err = "内部错误：" + (e && e.message ? e.message : e); }
       broadcast();
       if(err) S.mq.publish(ph(S.code)+"/p/"+msg.pid, { type:"err", text:err });
       return;
@@ -796,7 +939,11 @@ function onMsg(topic, msg){
     return;
   }
   if(topic === ph(S.code)+"/p/"+S.pid){
-    if(msg.type === "state"){ S.state = msg.state; S.lastStateAt = Date.now(); render(); }
+    if(msg.type === "state"){
+      S.state = msg.state; S.lastStateAt = Date.now();
+      S.offs = (msg.state.serverNow||Date.now()) - Date.now();
+      render();
+    }
     if(msg.type === "err"){ S.err = msg.text; render(); setTimeout(function(){ S.err=""; render(); }, 2500); }
   }
 }
@@ -806,10 +953,41 @@ function act(a, p){
   if(S.mq) S.mq.publish(ph(S.code)+"/a", { type:"action", pid:S.pid, action:a, payload:p||{} });
 }
 
+/* ===== 客户端自己算阶段（不依赖房主推帧） ===== */
+function localNow(st){ return Date.now() + (st.serverNow ? (st.serverNow - (S.stateAt||Date.now())) : 0); }
+function calcPhase(st){
+  if(!st.timeline || !st.timeline.length) return { phase: st.phase, left: 0, stage: null };
+  const n = localNow(st);
+  let cur = null;
+  st.timeline.forEach(function(s){ if(n >= s.startsAt && n < s.endsAt) cur = s; });
+  if(!cur){
+    const first = st.timeline[0];
+    if(n < first.startsAt) return { phase:"open", left: Math.ceil((first.startsAt-n)/1000), stage:null };
+    const last = st.timeline[st.timeline.length-1];
+    return { phase: last.phase, left: 0, stage: last };
+  }
+  return { phase: cur.phase, left: Math.max(0, Math.ceil((cur.endsAt - n)/1000)), stage: cur };
+}
+function visibleClues(st, stage, which){
+  const src = which === 1 ? st.clues1 : st.clues2;
+  if(!stage || !stage.items) return [];
+  const n = localNow(st);
+  return stage.items.filter(function(it){ return n >= it.at; }).map(function(it){
+    const c = src[it.idx] || {};
+    return { text:c.text, by:c.by || null };
+  });
+}
+
 /* ===== 界面 ===== */
+let lastRenderSig = "";
 function render(){
   const nc = S.net === "ok" ? "on" : (S.net ? "off" : "");
   const nt = S.net === "ok" ? "已连接" : (S.net ? "断开重连中" : "连接中");
+  // 断线红条
+  const bn = el("banner");
+  if(S.net !== "ok" && S.screen === "game"){ bn.className = "banner show"; bn.textContent = "连接断开，正在重连…"; }
+  else bn.className = "banner";
+
   if(S.screen === "join"){ el("view").innerHTML = viewJoin(nc, nt); return; }
   const st = S.state;
   if(!st){
@@ -820,24 +998,81 @@ function render(){
       "<button class=\"btn ghost small\" onclick=\"location.reload()\">重新进入</button></div>";
     el("view").innerHTML = h; return;
   }
+  S.stateAt = S.stateAt || Date.now();
+  const cp = calcPhase(st);
+  const phase = st.phase === "lobby" ? "lobby" : cp.phase;
+
   let h = "<div class=\"sub\"><span class=\"dot " + nc + "\"></span>" + nt +
-    " · 房间 " + esc(st.code) + "</div>";
-  const ph2 = st.phase;
-  if(ph2 === "lobby") h += viewLobby(st);
-  else if(ph2 === "read") h += viewRead(st);
-  else if(ph2 === "clue1" || ph2 === "clue2") h += viewClues(st);
-  else if(ph2 === "discuss") h += viewDiscuss(st);
-  else if(ph2 === "vote") h += viewVote(st);
-  else if(ph2 === "reveal") h += viewReveal(st);
-  if(st.readout) h += "<div class=\"card\"><div class=\"kicker\">房主代读 · " + esc(st.readout.name) +
-    "</div><div class=\"seg\">" + esc(st.readout.text) + "</div></div>";
+    " · 房间 " + esc(st.code) + (st.paused ? " · 已暂停" : "") + "</div>";
+
+  if(phase === "lobby") h += viewLobby(st);
+  else if(phase === "open") h += viewOpen(st, cp);
+  else if(phase === "read") h += viewRead(st, cp);
+  else if(phase === "clue1" || phase === "clue2") h += viewClues(st, cp);
+  else if(phase === "discuss") h += viewDiscuss(st, cp);
+  else if(phase === "vote") h += viewVote(st, cp);
+  else if(phase === "reveal") h += viewReveal(st, cp);
+
   if(S.err) h += "<div class=\"warn\">" + esc(S.err) + "</div>";
-  el("view").innerHTML = h;
+
+  // 只在内容签名变化时才重绘，避免每秒闪
+  const sig = phase + "|" + cp.left + "|" + JSON.stringify(st.myRole ? st.myRole.name : "") +
+    "|" + (st.votesCount||0) + "|" + (st.myVote||"") + "|" + S.err + "|" + (st.paused?1:0) +
+    "|" + (phase==="clue1"||phase==="clue2" ? (cp.stage ? cp.stage.items.filter(function(it){
+      return localNow(st) >= it.at; }).length : 0) : 0);
+  const changed = sig !== lastRenderSig;
+  lastRenderSig = sig;
+  if(changed){
+    const v = el("view");
+    v.classList.remove("view-in");
+    v.innerHTML = h;
+    void v.offsetWidth;
+    v.classList.add("view-in");
+    showStageCard(st, phase);
+  }
+  // 倒计时单独更新（不重绘）
+  const tEl = document.querySelector(".timer");
+  if(tEl && cp.left !== undefined){
+    tEl.textContent = cp.left + " 秒";
+    tEl.className = "timer" + (cp.left <= 10 ? " hot" : cp.left <= 30 ? " warn2" : "");
+  }
+}
+function showStageCard(st, phase){
+  if(phase === "lobby" || phase === "reveal") return;
+  if(S.stageShown === phase + "|" + (st.script ? st.script.id : "")) return;
+  S.stageShown = phase + "|" + (st.script ? st.script.id : "");
+  const box = el("stage");
+  box.innerHTML = "<div class=\"inner\"><div class=\"t\">" + (STAGE_TITLE[phase]||"") +
+    "</div><div class=\"d\">" + (STAGE_ASK[phase]||"") + "</div></div>";
+  box.classList.remove("hidden");
+  setTimeout(function(){ box.classList.add("hidden"); }, 1900);
+  beep(660, 140);
+}
+function narrBox(st, key){
+  if(!st.narration) return "";
+  const t = st.narration[key] || (key==="open" ? st.script.brief : "");
+  if(!t) return "";
+  return "<div class=\"narr\" data-narr=\"1\"><div class=\"lb\">旁白</div><span class=\"tw\">" + esc(t) + "</span></div>";
+}
+/* 打字机：只对新出现的旁白跑一次 */
+function typewriter(){
+  document.querySelectorAll(".narr .tw").forEach(function(sp){
+    if(sp.dataset.done) return;
+    sp.dataset.done = "1";
+    const full = sp.textContent;
+    if(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    sp.textContent = "";
+    let i = 0;
+    const timer = setInterval(function(){
+      if(i >= full.length){ clearInterval(timer); return; }
+      sp.textContent = full.slice(0, ++i);
+    }, 30);
+  });
 }
 
 function viewJoin(nc, nt){
   return "<h1>一案三分钟</h1>" +
-    "<div class=\"sub\"><span class=\"dot " + nc + "\"></span>" + nt + "<br>每个人一张只有自己看得到的角色卡</div>" +
+    "<div class=\"sub\"><span class=\"dot " + nc + "\"></span>" + nt + "<br>全自动主持 · 没人需要当 DM</div>" +
     "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">房间码</div>" +
     "<input id=\"code\" placeholder=\"4 位数字，比如 5210\" maxlength=\"6\" inputmode=\"numeric\" value=\"" +
       esc(localStorage.getItem("cs_last")||"") + "\">" +
@@ -846,9 +1081,9 @@ function viewJoin(nc, nt){
     "<button class=\"btn\" onclick=\"joinRoom()\">进入</button>" +
     (S.err ? "<div class=\"warn\">" + esc(S.err) + "</div>" : "") + "</div>" +
     "<div class=\"card\" style=\"font-size:12.5px;color:var(--dim);line-height:1.9\">" +
-    "<b style=\"color:var(--txt)\">玩法</b><br>1. 进同一个房间，先进的是房主<br>" +
-    "2. 房主挑一个本，点开始，系统给每人发一张角色卡<br>" +
-    "3. 各自读卡，然后线索一条条公开<br>4. 讨论，投票指认凶手<br>5. 公布真相</div>";
+    "<b style=\"color:var(--txt)\">玩法</b><br>1. 五个人进同一个房间<br>" +
+    "2. 房主挑一个本，点一次开始<br>3. 之后全自动：发卡、翻线索、计时、催投票、公布真相<br>" +
+    "4. 你们只管读、讨论、指认</div>";
 }
 
 function viewLobby(st){
@@ -856,155 +1091,152 @@ function viewLobby(st){
     "<div class=\"plist\" style=\"margin-top:10px\">";
   st.players.forEach(function(p, i){
     h += "<div class=\"p\"><span style=\"flex:1\">" + esc(p.name) +
-      ((st.you && p.pid === st.you.pid) ? "（你）" : "") + "</span><span>" + (i===0?"房主":"") + "</span></div>";
+      ((st.you && p.pid===st.you.pid) ? "（你）" : "") + "</span><span>" + (i===0?"房主":"") + "</span></div>";
   });
   h += "</div><div class=\"hint\">已进入 " + st.players.length + " 人</div></div>";
 
   if(!(st.you && st.you.isHost)){
     h += "<div class=\"card\"><div class=\"big\">" +
-      (st.script ? "房主选了《" + esc(st.script.title) + "》· 等开始" : "等房主选本") +
-      "</div></div>";
+      (st.script ? "房主选了《" + esc(st.script.title) + "》" : "等房主选本") + "</div>" +
+      "<div class=\"hint\">开始后全程自动，不用你点任何按钮</div></div>";
     return h;
   }
-
   h += "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">分类</div><div class=\"chips\">";
-  CATS.forEach(function(c){
-    h += "<div class=\"chip " + (st.filter===c?"on":"") + "\" onclick=\"act('filter',{cat:'" + c + "'})\">" + c + "</div>";
-  });
+  CATS.forEach(function(c){ h += "<div class=\"chip " + (st.filter===c?"on":"") + "\" onclick=\"act('filter',{cat:'" + c + "'})\">" + c + "</div>"; });
   h += "</div>";
-  st.lib.filter(function(m){ return st.filter === "全部" || m.cat === st.filter; }).forEach(function(m){
-    const selected = st.script && st.script.id === m.id;
+  st.lib.filter(function(m){ return st.filter==="全部" || m.cat===st.filter; }).forEach(function(m){
+    const sel = st.script && st.script.id === m.id;
     const enough = st.players.length === m.players;
-    h += "<div class=\"scard " + (selected?"on":"") + "\">" +
-      "<div class=\"t\">" + m.cover + " " + esc(m.title) + "</div>" +
+    h += "<div class=\"scard " + (sel?"on":"") + "\"><div class=\"t\">" + m.cover + " " + esc(m.title) + "</div>" +
       "<div class=\"m\">" + esc(m.cat) + " · " + esc(m.level) + " · " + m.minutes + " 分钟 · 要 " + m.players + " 人" +
-      (enough ? "" : "（现在 " + st.players.length + " 人）") + "</div>" +
+      (enough?"":"（现在 " + st.players.length + " 人）") + "</div>" +
       "<div class=\"b\">" + esc(m.brief) + "</div>" +
       "<div class=\"m\">角色：" + esc(m.roleNames.join("、")) + "</div>" +
       "<button class=\"btn ghost small\" " + (enough?"":"disabled") + " onclick=\"act('select',{id:'" + m.id + "'})\">" +
-      (selected ? "已选这个本" : "选这个本") + "</button></div>";
+      (sel ? "已选这个本" : "选这个本") + "</button></div>";
   });
   h += "</div>";
-
   if(st.script){
     h += "<button class=\"btn\" onclick=\"act('start')\">开始《" + esc(st.script.title) + "》</button>";
-    h += "<div class=\"hint\">人数要对上才能开；开本后身份自动分发</div>";
-    h += "<div class=\"warn\">房主这台手机不要给别人看</div>";
+    h += "<div class=\"hint\">点一次就行，之后全自动</div>";
+    h += "<div class=\"warn\">房主这台手机请保持亮屏、插着电，别切到别的应用</div>";
   }
   return h;
 }
 
-function viewRead(st){
+function viewOpen(st, cp){
+  let h = "<div class=\"huge\" style=\"margin-top:30px\">" + esc(st.script ? st.script.title : "") + "</div>";
+  h += "<div class=\"sub\">本局 " + st.players.length + " 人 · 预计 " +
+    (st.script ? st.script.minutes : 15) + " 分钟 · 手机调静音</div>";
+  h += "<div class=\"card\">" + narrBox(st, "open") + "</div>";
+  h += "<div class=\"hint\">" + cp.left + " 秒后开始</div>";
+  return h;
+}
+
+function viewRead(st, cp){
   const r = st.myRole;
   if(!r) return "<div class=\"card\"><div class=\"big\">正在发牌…</div></div>";
-  const pages = r.segs.length + 1;          // 最后一段是秘密 + 任务
+  const pages = r.segs.length + 1;
   const p = Math.min(S.page, pages-1);
-  const left = Math.max(0, Math.ceil(((st.deadline||0) - (st.serverNow||0))/1000));
-  let h = "<div class=\"card\"><div class=\"pager\"><span>你的角色 · " + esc(r.tag) + "</span>" +
-    "<span>第 " + (p+1) + " / " + pages + " 段</span></div>";
+  let h = "<div class=\"timerwrap\"><span class=\"timer\">" + cp.left + " 秒</span></div>";
+  h += "<div class=\"card\"><div class=\"kicker\">你的角色 · " + esc(r.tag) + "</div>";
   if(p < r.segs.length){
     h += "<div class=\"seg\">" + esc(r.segs[p]) + "</div>";
   } else {
     h += "<div class=\"seg\"><b style=\"color:var(--gold)\">只有你知道</b><br>" + esc(r.secret) +
       "<br><br><b style=\"color:var(--gold)\">你的目标</b><br>" + esc(r.goal) + "</div>";
   }
-  h += "<div class=\"pager\" style=\"margin-top:14px\"><span>" + esc(r.name) + "</span><span>" + esc(r.outfit||"") + "</span></div>";
-  h += "</div>";
-  h += "<div class=\"row\">" +
-    "<button class=\"btn ghost\" " + (p===0?"disabled":"") + " onclick=\"pageMove(-1)\">上一段</button>" +
+  h += "<div class=\"pager\"><span>" + esc(r.name) + "</span><span>第 " + (p+1) + " / " + pages + " 段</span></div>" +
+    "<div class=\"pager\"><span></span><span style=\"color:var(--dim)\">" + esc(r.outfit||"") + "</span></div></div>";
+  h += "<div class=\"row\"><button class=\"btn ghost\" " + (p===0?"disabled":"") +
+    " onclick=\"pageMove(-1)\">上一段</button>" +
     "<button class=\"btn\" " + (p>=pages-1?"disabled":"") + " onclick=\"pageMove(1)\">下一段</button></div>";
-  h += "<div class=\"timer\" style=\"margin-top:10px\">" + left + " 秒</div>";
-  const me = st.players.filter(function(x){ return st.you && x.pid === st.you.pid; })[0];
-  if(me && !me.readDone) h += "<button class=\"btn ghost small\" onclick=\"act('readDone')\">我读完了</button>";
-  else h += "<div class=\"hint\">已读，等其他人</div>";
-  if(st.you && st.you.isHost) h += "<button class=\"btn ghost small\" onclick=\"act('clue')\">读完，开始公开线索</button>";
   return h;
 }
 
-function viewClues(st){
-  const total = st.clueTotal || 0;
-  let h = "<div class=\"kicker\">" + (st.phase === "clue1" ? "公开线索" : "证词") +
-    " · " + st.clues.length + " / " + total + "</div>";
-  st.clues.slice().reverse().forEach(function(c){
-    h += "<div class=\"clue\">" + esc(c.text) + (c.by ? "<span class=\"by\">—— 来自 " + esc(c.by) + " 的证词</span>" : "") + "</div>";
-  });
-  if(!st.clues.length) h += "<div class=\"card\"><div class=\"big\">等房主公开第一条线索</div></div>";
-  if(st.you && st.you.isHost){
-    h += "<button class=\"btn\" onclick=\"act('clue')\">" +
-      (st.clues.length >= total ? (st.phase === "clue1" ? "进入证词阶段" : "线索发完，进入讨论") : "下一条线索") + "</button>";
-  } else {
-    h += "<div class=\"hint\">房主会一条一条放出来</div>";
-  }
-  return h;
-}
-
-function viewDiscuss(st){
-  const left = Math.max(0, Math.ceil(((st.deadline||0) - (st.serverNow||0))/1000));
-  let h = "<div class=\"timer\">" + left + " 秒</div>";
-  h += "<div class=\"card\"><div class=\"kicker\">已公开的线索</div>";
-  st.clues.forEach(function(c){
-    h += "<div class=\"clue\">" + esc(c.text) + (c.by ? "<span class=\"by\">—— " + esc(c.by) + "</span>" : "") + "</div>";
+function viewClues(st, cp){
+  const which = cp.phase === "clue1" ? 1 : 2;
+  const list = visibleClues(st, cp.stage, which);
+  const total = which === 1 ? st.clues1.length : st.clues2.length;
+  let h = "<div class=\"timerwrap\"><span class=\"timer\">" + cp.left + " 秒</span></div>";
+  h += "<div class=\"card\"><div class=\"kicker\">" +
+    (which===1 ? "第一轮 · 物证" : "第二轮 · 证词") + " " + list.length + " / " + total + "</div>";
+  if(which === 2) h += narrBox(st, "clue2");
+  if(!list.length) h += "<div class=\"hint\">第一条马上到…</div>";
+  list.slice().reverse().forEach(function(c, i){
+    h += "<div class=\"clue " + (i===0 ? "" : "old") + "\">" + esc(c.text) +
+      (c.by ? "<span class=\"by\">—— 来自 " + esc(c.by) + " 的证词</span>" : "") + "</div>";
   });
   h += "</div>";
-  if(st.you && st.you.isHost) h += "<button class=\"btn\" onclick=\"act('toVote')\">结束讨论，开始投票</button>";
   return h;
 }
 
-function viewVote(st){
-  const left = Math.max(0, Math.ceil(((st.deadline||0) - (st.serverNow||0))/1000));
-  let h = "<div class=\"timer\">" + left + " 秒</div>";
-  h += "<div class=\"card\"><div class=\"big\">" + (st.voteRound === 1 ? "加时：只能投平票的人" : "投出你认为的凶手") + "</div>";
-  h += "<div class=\"hint\">已投 " + st.votesCount + " / " + st.players.length + "</div>";
+function viewDiscuss(st, cp){
+  const list = [];
+  st.clues1.forEach(function(c){ list.push(c); });
+  st.clues2.forEach(function(c){ list.push(c); });
+  let h = "<div class=\"timerwrap\"><span class=\"timer\">" + cp.left + " 秒</span></div>";
+  h += "<div class=\"card\">" + narrBox(st, "discuss") + "</div>";
+  h += "<div class=\"card\"><div class=\"kicker\">全部线索</div>";
+  list.forEach(function(c){
+    h += "<div class=\"clue old\">" + esc(c.text) +
+      (c.by ? "<span class=\"by\">—— " + esc(c.by) + "</span>" : "") + "</div>";
+  });
+  h += "</div>";
+  return h;
+}
+
+function viewVote(st, cp){
+  let h = "<div class=\"timerwrap\"><span class=\"timer\">" + cp.left + " 秒</span></div>";
+  h += "<div class=\"card\">" + narrBox(st, "vote") + "</div>";
+  h += "<div class=\"card\"><div class=\"big\">" +
+    (st.tieRound === 1 ? "加时（只能投平票的人）" : "投出你认为的凶手") + "</div>" +
+    "<div class=\"hint\">已投 " + st.votesCount + " / " + st.players.length + " · 全投完立刻揭晓</div>";
   st.players.forEach(function(p){
     const self = st.you && p.pid === st.you.pid;
-    h += "<button class=\"btn ghost small\" " + (self || st.myVote ? "disabled" : "") +
-      " onclick=\"act('vote',{target:'" + p.pid + "'})\">" + esc(p.name) + (self ? "（自己）" : "") +
+    const banned = st.tieRound === 1 && st.tie && st.tie.indexOf(p.pid) < 0;
+    h += "<button class=\"btn ghost small\" " + ((self||st.myVote||banned)?"disabled":"") +
+      " onclick=\"act('vote',{target:'" + p.pid + "'})\">" + esc(p.name) + (self?"（自己）":"") +
       (st.myVote === p.pid ? " ✓" : "") + "</button>";
   });
   h += "</div>";
   return h;
 }
 
-function viewReveal(st){
+function viewReveal(st, cp){
   const t = st.truth;
   if(!t) return "<div class=\"card\"><div class=\"big\">统计中…</div></div>";
-  let h = "<div class=\"card\"><div class=\"kicker\">票数</div>";
-  const tally = t.result ? t.result.tally : {};
+  const res = t.result || {};
+  let h = "<div class=\"card\">" + narrBox(st, "reveal") + "</div>";
+  h += "<div class=\"card\"><div class=\"kicker\">票数</div>";
   st.players.forEach(function(p){
-    h += "<div class=\"p\"><span style=\"flex:1\">" + esc(p.name) + "</span><span>" + (tally[p.pid] || 0) + " 票</span></div>";
+    h += "<div class=\"p\"><span style=\"flex:1\">" + esc(p.name) + "</span><span>" +
+      ((res.tally && res.tally[p.pid]) || 0) + " 票</span></div>";
   });
-  h += "<div class=\"hint\">" + (t.result && t.result.tie ? "平票" : "") + "</div></div>";
-
+  if(res.notVoted && res.notVoted.length) h += "<div class=\"hint\">未投：" + esc(res.notVoted.join("、")) + "</div>";
+  if(res.noOne) h += "<div class=\"hint\">两次平票，没有指认成功</div>";
+  h += "</div>";
   h += "<div class=\"card\"><div class=\"kicker\">" + esc(t.label) + "</div>" +
     "<div class=\"huge\">" + esc(t.killer) + "</div></div>";
-
   h += "<div class=\"card\"><div class=\"kicker\">真相时间线</div>";
   t.timeline.forEach(function(x){ h += "<div class=\"tl\">" + esc(x) + "</div>"; });
   h += "</div>";
-
   h += "<div class=\"card\"><div class=\"kicker\">为什么是他</div>";
   t.explain.forEach(function(x){ h += "<div class=\"tl\">" + esc(x) + "</div>"; });
   h += "</div>";
-
   h += "<div class=\"card\"><div class=\"kicker\">这些是误导</div>";
   t.redHerrings.forEach(function(r){ h += "<div class=\"rh\"><b>" + esc(r.who) + "</b>：" + esc(r.why) + "</div>"; });
   h += "</div>";
-
   h += "<div class=\"card\"><div class=\"kicker\">每个人的秘密</div>";
   t.secrets.forEach(function(s){
     h += "<div class=\"rh\"><b>" + esc(s.name) + "</b>（" + esc(s.player) + "）：" + esc(s.secret) + "</div>";
   });
   h += "</div>";
-
   if(st.you && st.you.isHost) h += "<button class=\"btn\" onclick=\"act('again')\">回大厅，换一个本</button>";
   return h;
 }
 
-function pageMove(d){
-  S.page = Math.max(0, S.page + d);
-  render();
-  try{ window.scrollTo({top:0, behavior:"smooth"}); }catch(e){}
-}
+function pageMove(d){ S.page = Math.max(0, S.page + d); render(); }
 
 /* ===== 启动 ===== */
 function joinRoom(){
@@ -1019,9 +1251,9 @@ function joinRoom(){
   if(!S.mq) connectNet(); else onReady();
   render();
 }
-
 (function boot(){
   try{
+    el("mutebtn").textContent = S.mute ? "🔇" : "🔊";
     const q = new URLSearchParams(location.search);
     if(q.get("auto")){
       S.code = q.get("code") || "0000";
@@ -1035,7 +1267,12 @@ function joinRoom(){
   }catch(e){ document.title = "BOOTERR|" + e.message; }
 })();
 
-setInterval(function(){ if(S.screen === "game") render(); }, 1000);
+/* 每秒本地 tick：自己算阶段、自己翻线索 */
+setInterval(function(){
+  if(S.screen !== "game") return;
+  render();
+  typewriter();
+}, 1000);
 </script>
 </body>
 </html>
