@@ -509,6 +509,24 @@ const SCRIPT_LIB = [
   }
 ];
 
+/* ===== 人数弹性：把 players 改成 4~6，并标出可选角色 ===== */
+(function(){
+  SCRIPT_LIB.forEach(function(sc){
+    const killerName = (sc.truth || {}).killer;
+    sc.players = { min:4, ideal:5, max:6 };
+    // 至少 2 个可选角色，但凶手不能删
+    let picked = 0;
+    (sc.roles || []).forEach(function(r){
+      r.optional = (r.name !== killerName) && picked < 2;
+      if(r.optional) picked++;
+    });
+    // 万一不够 2 个（理论上不会），补足非凶手
+    (sc.roles || []).forEach(function(r){
+      if(picked < 2 && r.name !== killerName && !r.optional){ r.optional = true; picked++; }
+    });
+  });
+})();
+
 /* ===== 旁白（按本 id） ===== */
 const NARRATION = {
   blackout19: {
@@ -699,7 +717,9 @@ function roleOf(pid){ if(!R.script) return null; const id=R.assigned[pid];
   return R.script.roles.filter(function(r){ return r.id===id; })[0] || null; }
 function metaOf(s){
   return { id:s.id, title:s.title, cat:s.cat, cover:s.cover, tag:s.tag, brief:s.brief,
-    players:s.players, minutes:s.minutes, level:s.level, roleNames:s.roles.map(function(r){return r.name;}) };
+    players: capOf(s).ideal, pmin: capOf(s).min, pmax: capOf(s).max,
+    minutes:s.minutes, level:s.level,
+    roleNames:s.roles.filter(function(r){ return !r.optional; }).map(function(r){return r.name;}) };
 }
 function now(){ return Date.now() + R.ahead; }
 
@@ -796,10 +816,61 @@ function phaseAt(n){
   if(!cur){ R.timeline.forEach(function(s){ if(n >= s.startsAt) cur = s; }); }
   return cur;
 }
+
+/* ===== 弹性人数：牌堆构建（4~6 人） ===== */
+const OBSERVER_ID = "observer";
+function capOf(sc){
+  const p = sc && sc.players;
+  if(p && typeof p === "object") return p;
+  return { min:4, ideal:5, max:6 };
+}
+function deckFor(n){
+  const sc = R.script;
+  const T = SECRET.truthFor(sc) || {};
+  const killerName = T.killer;
+  let roles = (sc.roles || []).map(function(r){
+    return { id:r.id, name:r.name, optional:!!r.optional, isKiller:(r.name === killerName) };
+  });
+  const deck = { roles:roles, dropped:null, observer:false };
+
+  if(n < capOf(sc).ideal){
+    // 删一个 optional 且不是凶手的角色；凶手永远不删
+    const cands = roles.filter(function(r){ return r.optional && !r.isKiller; });
+    const drop = cands[Math.floor(Math.random() * cands.length)] || null;
+    if(drop){
+      deck.roles = roles.filter(function(r){ return r.id !== drop.id; });
+      deck.dropped = { id:drop.id, name:drop.name };
+    }
+  } else if(n > capOf(sc).ideal){
+    deck.observer = true;      // 6 人：加旁观者
+  }
+  return deck;
+}
+/* 文案清洗：引用了没来的角色就替换掉 */
+function scrub(txt, droppedName){
+  if(!txt) return txt || "";
+  if(!droppedName) return txt;
+  return String(txt).split(droppedName).join("（这个人今晚没来）");
+}
+
 function startGame(){
   if(!R.script) return "先选一个本";
-  if(R.players.length !== R.script.players)
-    return "这个本要 " + R.script.players + " 人，现在 " + R.players.length + " 人";
+  const cap = capOf(R.script);
+  const n = R.players.length;
+  if(n < cap.min || n > cap.max)
+    return "这个本要 " + cap.min + "–" + cap.max + " 人，现在 " + n + " 人";
+
+  R.deck = deckFor(n);
+  R.droppedName = R.deck.dropped ? R.deck.dropped.name : null;
+  R.observerOn = !!R.deck.observer;
+  R.extraClues = [];
+  if(R.deck.dropped){
+    // 被删角色的关键线索并入公开池
+    const dr = (R.script.roles || []).filter(function(r){ return r.id === R.deck.dropped.id; })[0];
+    const line = dr && dr.segs && dr.segs[0] ? dr.segs[0] : "";
+    R.extraClues.push({ text: "【补位线索】" + R.deck.dropped.name + " 今晚没来。" +
+      (line ? "现场留下的痕迹：" + line : "") });
+  }
   assignRoles();
   SECRET.votes = {}; R.tie = null; R.tieRound = 0; R.voteResult = null; R.readout = null;
   R.ready = {};
@@ -810,32 +881,65 @@ function startGame(){
   if(!R.t) R.t = setInterval(hostTick, 2000);
   return null;
 }
+function observerRole(){
+  const deck = R.deck || { roles: [] };
+  const names = deck.roles.map(function(r){ return r.name; });
+  const suspect = names.length ? names[Math.floor(Math.random()*names.length)] : "某个人";
+  return {
+    id: OBSERVER_ID, name: "旁观者", tag: "旁听 · 无嫌疑", outfit: "",
+    segs: [
+      "你看到的一件事：散场前，有人在那张桌子旁边站了很久，一直没坐下。",
+      "你怀疑的一个人：" + suspect + "。你说不清为什么，就是觉得 TA 太镇定了。",
+      "你想问所有人的一个问题：今晚，谁最先离开房间？"
+    ],
+    secret: "你没有秘密，也没有作案可能。",
+    goal: "你可以投票、可以发言，但你不可能是凶手。"
+  };
+}
+function roleOf(pid){
+  if(R.assigned && R.assigned[pid] === OBSERVER_ID) return observerRole();
+  const id = R.assigned ? R.assigned[pid] : null;
+  return (R.script ? R.script.roles : []).filter(function(r){ return r.id === id; })[0] || null;
+}
+
 function assignRoles(){
-  const killerName = (SECRET.truthFor(R.script) || {}).killer;
-  const roles = R.script.roles.slice();
+  const deck = R.deck || { roles: (R.script.roles||[]).map(function(r){
+    return { id:r.id, name:r.name, isKiller:(r.name === (SECRET.truthFor(R.script)||{}).killer) };
+  }), observer:false };
+
+  const roles = deck.roles.slice();
   let kIdx = -1;
-  roles.forEach(function(r,i){ if(r.name === killerName) kIdx = i; });
+  roles.forEach(function(r,i){ if(r.isKiller) kIdx = i; });
   const killerRole = roles[kIdx] || roles[0];
   const rest = roles.filter(function(r,i){ return i !== kIdx; });
-  for(let i=rest.length-1;i>0;i--){ const j=rnd(i+1); const tt=rest[i]; rest[i]=rest[j]; rest[j]=tt; }
+  for(let i=rest.length-1;i>0;i--){ const jj=rnd(i+1); const tt=rest[i]; rest[i]=rest[jj]; rest[jj]=tt; }
 
+  const players = R.players.slice();
   R.assigned = {};
+  R.observerPid = null;
+
+  // 凶手：默认给房主；无主持模式随机
+  let killerPid = players[0].pid;
   if(R.noHostMode){
-    // 无主持模式：凶手随机给任意玩家，房主只当计时器
-    const order = R.players.slice();
-    for(let i=order.length-1;i>0;i--){ const j=rnd(i+1); const tt=order[i]; order[i]=order[j]; order[j]=tt; }
-    R.assigned[order[0].pid] = killerRole.id;
-    order.slice(1).forEach(function(p, i){
-      R.assigned[p.pid] = (rest[i] || rest[rest.length-1]).id;
-    });
-  } else {
-    // 默认：凶手固定给房主（规则允许他知道自己是凶手）
-    R.assigned[R.players[0].pid] = killerRole.id;
-    R.players.slice(1).forEach(function(p, i){
-      R.assigned[p.pid] = (rest[i] || rest[rest.length-1]).id;
-    });
+    killerPid = players[Math.floor(Math.random()*players.length)].pid;
+  }
+  R.assigned[killerPid] = killerRole.id;
+
+  // 其他人
+  const others = players.filter(function(p){ return p.pid !== killerPid; });
+  for(let i=others.length-1;i>0;i--){ const jj=rnd(i+1); const tt=others[i]; others[i]=others[jj]; others[jj]=tt; }
+  others.forEach(function(p, i){
+    R.assigned[p.pid] = (rest[i] || rest[rest.length-1]).id;
+  });
+
+  // 6 人：最后一个人当旁观者
+  if(deck.observer && others.length){
+    const op = others[others.length-1];
+    R.observerPid = op.pid;
+    R.assigned[op.pid] = OBSERVER_ID;
   }
 }
+
 function finishVote(early){
   const tally = {};
   Object.keys(SECRET.votes).forEach(function(k){ const v=SECRET.votes[k]; if(v){ tally[v]=(tally[v]||0)+1; } });
@@ -943,9 +1047,21 @@ function viewFor(pid){
     players: R.players.map(function(p){ return { pid:p.pid, name:p.name }; }),
     you: byPid(pid) ? { pid:pid, name:byPid(pid).name,
       isHost:(R.players[0] && R.players[0].pid===pid) } : null,
-    clues1: R.script ? R.script.clues1 : [], clues2: R.script ? R.script.clues2 : [],
-    myRole: role ? { name:role.name, tag:role.tag, outfit:role.outfit,
-      segs:role.segs, secret:SECRET.secretOf(R.script, role.name), goal:SECRET.goalOf(R.script, role.name) } : null,
+    clues1: R.script ? R.script.clues1.concat(R.extraClues || []) : [],
+    clues2: R.script ? R.script.clues2 : [],
+    myRole: role ? {
+      name: role.name, tag: role.tag, outfit: role.outfit,
+      segs: (role.segs || []).map(function(x){ return scrub(x, R.droppedName); }),
+      secret: role.id === OBSERVER_ID ? role.secret
+              : scrub(SECRET.secretOf(R.script, role.name), R.droppedName),
+      goal: role.id === OBSERVER_ID ? role.goal
+              : scrub(SECRET.goalOf(R.script, role.name), R.droppedName),
+      observer: role.id === OBSERVER_ID
+    } : null,
+    variant: {
+      n: R.players.length, ideal: capOf(R.script || {}).ideal,
+      dropped: R.droppedName || null, observer: !!R.observerOn
+    },
     votesCount: Object.keys(SECRET.votes).length, myVote: SECRET.votes[pid] || null,
     noHostMode: !!R.noHostMode,
     readyCount: Object.keys(R.ready || {}).length,
@@ -955,7 +1071,15 @@ function viewFor(pid){
   };
   if(R.phase === "reveal" && R.script){
     const T = SECRET.truthFor(R.script) || {};
-    base.truth = { killer:T.killer,
+    let obs = null;
+    if(R.observerPid){
+      const op = byPid(R.observerPid);
+      const vt = SECRET.votes[R.observerPid];
+      const tp = vt ? byPid(vt) : null;
+      obs = { name: op ? op.name : "旁观者", vote: tp ? tp.name : null,
+              correct: !!(tp && tp.name === T.killer) };
+    }
+    base.truth = { killer:T.killer, observer: obs,
       label:T.verdictLabel || "凶手",
       timeline:T.timeline || [], explain:T.explain || [],
       redHerrings:T.redHerrings || [], result:R.voteResult,
@@ -1297,7 +1421,24 @@ function viewLobby(st){
     h += "<div class=\"p\"><span style=\"flex:1\">" + esc(p.name) +
       ((st.you && p.pid===st.you.pid) ? "（你）" : "") + "</span><span>" + (i===0?"房主":"") + "</span></div>";
   });
-  h += "</div><div class=\"hint\">已进入 " + st.players.length + " 人</div></div>";
+  h += "</div><div class=\"hint\">已进入 " + st.players.length + " 人 · 本局 " +
+    st.players.length + " 人（标准 5 人）</div></div>";
+
+  // 人数不足 4：给引导，别只弹错误
+  if(st.players.length < 4){
+    const me = (st.you && st.you.name) || "";
+    const code = encodeURIComponent(st.code || "");
+    const nm = encodeURIComponent(me);
+    h += "<div class=\"card\"><div class=\"kicker\">人数不够</div>" +
+      "<div class=\"big\">你们只有 " + st.players.length + " 个人</div>" +
+      "<div class=\"hint\">这个本最少要 4 人。要不先玩两个 3 人就能开的？</div>" +
+      "<a class=\"btn small\" style=\"display:block;text-align:center;text-decoration:none\" " +
+        "href=\"./match.html?auto=1&code=" + code + "&name=" + nm + "\">玩默契考验（3 人刚好）</a>" +
+      "<a class=\"btn ghost small\" style=\"display:block;text-align:center;text-decoration:none\" " +
+        "href=\"./quiz.html?auto=1&code=" + code + "&name=" + nm + "\">玩抢答器（3 人也能玩）</a>" +
+      "</div>";
+    return h;
+  }
 
   if(!(st.you && st.you.isHost)){
     h += "<div class=\"card\"><div class=\"big\">" +
@@ -1331,7 +1472,8 @@ function viewLobby(st){
   }
   list.forEach(function(m){
     const sel = st.script && st.script.id === m.id;
-    const enough = st.players.length === m.players;
+    const enough = st.players.length >= m.pmin && st.players.length <= m.pmax;
+    const capTxt = m.pmin + "–" + m.pmax + " 人（标准 " + m.players + "）";
     const hh = hist[m.id];
     const plays = (hh && hh.plays) || 0;
     h += "<div class=\"scard " + (sel?"on":"") + "\">" +
@@ -1339,7 +1481,7 @@ function viewLobby(st){
         "<span" + (plays ? " style=\"filter:saturate(.78)\"":"") + ">" + m.cover + " " + esc(m.title) + "</span>" +
         (plays ? "<span style=\"font-size:11px;color:var(--gold);font-weight:600\">已玩 " + plays + " 次</span>" : "") +
       "</div>" +
-      "<div class=\"m\">" + esc(m.cat) + " · " + esc(m.level) + " · " + m.minutes + " 分钟 · 要 " + m.players + " 人" +
+      "<div class=\"m\">" + esc(m.cat) + " · " + esc(m.level) + " · " + m.minutes + " 分钟 · " + capTxt +
       (enough?"":"（现在 " + st.players.length + " 人）") + "</div>" +
       "<div class=\"b\">" + esc(m.brief) + "</div>" +
       (hh ? "<div class=\"m\" style=\"color:var(--dim)\">上次凶手：" + esc(hh.lastKiller) +
@@ -1353,6 +1495,9 @@ function viewLobby(st){
     (LIST_SORT === "level" ? "按难度" : "把玩过的沉下去") + "</button>";
   h += "</div>";
   h += "<button class=\"btn ghost small\" onclick=\"clearHistory()\">清空本机记录</button>";
+  if(st.script && st.players.length === 4){
+    h += "<div class=\"warn\">今天少一个人，被撤掉角色的线索由大家共同掌握。</div>";
+  }
   if(st.script){
     h += "<button class=\"btn\" onclick=\"act('start')\">开始《" + esc(st.script.title) + "》</button>";
     h += "<div class=\"hint\">点一次就行，之后全自动</div>";
@@ -1557,7 +1702,14 @@ function viewReveal(st, cp){
         ? "var(--ok)" : "var(--red)") + "\">" + esc(verdict) + "</div>";
   h += "</div>";
   h += "<div class=\"card\"><div class=\"kicker\">" + esc(t.label) + "</div>" +
-    "<div class=\"huge\">" + esc(t.killer) + "</div></div>";
+    "<div class=\"huge\">" + esc(t.killer) + "</div>" +
+    (st.variant ? ("<div class=\"hint\">本局 " + st.variant.n + " 人（标准 " + st.variant.ideal + " 人）" +
+      (st.variant.dropped ? (" · 缺席：" + esc(st.variant.dropped)) : "") +
+      (st.variant.observer ? " · 有旁观者" : "") + "</div>") : "") +
+    (t.observer ? ("<div class=\"hint\">旁观者 " + esc(t.observer.name) +
+      (t.observer.correct ? " 猜对了" : " 猜错了") +
+      (t.observer.vote ? ("（投了 " + esc(t.observer.vote) + "）") : "（没投）") + "</div>") : "") +
+    "</div>";
   h += "<div class=\"card\"><div class=\"kicker\">真相时间线</div>";
   t.timeline.forEach(function(x){ h += "<div class=\"tl\">" + esc(x) + "</div>"; });
   h += "</div>";
@@ -1749,6 +1901,57 @@ if(/selftest=2/.test(location.search)){
     }catch(e){ out.push("ERR=" + e.message); }
     const d = document.createElement("div");
     d.id = "hist-out"; d.textContent = "H|" + out.join("|");
+    document.body.appendChild(d);
+  }, 900);
+}
+
+/* 自测：?selftest=3 弹性人数 */
+if(/selftest=3/.test(location.search)){
+  setTimeout(function(){
+    const out = [];
+    try{
+      S.isHost = false;   // 不广播
+      const killerOf = function(){ return (SECRET.truthFor(R.script)||{}).killer; };
+
+      // 3 人：应被拒绝
+      R.script = SCRIPT_LIB[0];
+      R.players = [1,2,3].map(function(i){ return {pid:"p"+i,name:"P"+i}; });
+      out.push("n3err=" + (startGame() ? "rejected" : "WRONG"));
+
+      // 4 / 5 / 6
+      [4,5,6].forEach(function(n){
+        R.script = SCRIPT_LIB[0];
+        R.players = []; for(let i=1;i<=n;i++) R.players.push({pid:"p"+i, name:"P"+i});
+        R.recorded = false;
+        const e = startGame();
+        const assigned = Object.keys(R.assigned || {}).length;
+        const roleIds = Object.keys(R.assigned || {}).map(function(k){ return R.assigned[k]; });
+        const killer = killerOf();
+        const killerRole = R.script.roles.filter(function(r){ return r.name === killer; })[0];
+        const killerKept = roleIds.indexOf(killerRole.id) >= 0;
+        out.push("n" + n + "=" + (e ? ("ERR:" + e) : ("ok/assigned" + assigned +
+          "/deck" + R.deck.roles.length +
+          "/drop" + (R.deck.dropped ? R.deck.dropped.name : "-") +
+          "/obs" + (R.observerPid ? "1" : "0") +
+          "/killerKept" + (killerKept ? "1" : "0"))));
+      });
+
+      // 4 人时不该出现被删角色的名字
+      R.script = SCRIPT_LIB[0];
+      R.players = [{pid:"p1",name:"P1"},{pid:"p2",name:"P2"},{pid:"p3",name:"P3"},{pid:"p4",name:"P4"}];
+      startGame();
+      const dropped = R.droppedName;
+      let leaked = 0;
+      Object.keys(R.assigned).forEach(function(pid){
+        const st = viewFor(pid);
+        const txt = JSON.stringify(st.myRole || {});
+        if(dropped && txt.indexOf(dropped) >= 0) leaked++;
+      });
+      out.push("dropName=" + dropped + "/leak=" + leaked);
+      out.push("extraClues=" + (R.extraClues || []).length);
+    }catch(e){ out.push("ERR=" + e.message); }
+    const d = document.createElement("div");
+    d.id = "flex-out"; d.textContent = "F|" + out.join("|");
     document.body.appendChild(d);
   }, 900);
 }
