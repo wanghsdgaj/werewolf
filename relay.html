@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:,">
+<title>房主接力 · 演示</title>
+<style>
+  :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
+    --dim:#8b9bb0;--accent:#e8622c;--gold:#f0b429;--ok:#27ae60;--red:#c0392b;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#1b2735,#0d1117 65%);
+    color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    padding:12px 12px calc(20px + env(safe-area-inset-bottom));min-height:100svh;}
+  h1{font-size:19px;margin:4px 0 2px;text-align:center;letter-spacing:1px;}
+  .sub{text-align:center;color:var(--dim);font-size:12.5px;margin-bottom:12px;line-height:1.6;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;}
+  .btn{display:block;width:100%;min-height:48px;padding:13px;border-radius:12px;border:none;
+    background:var(--accent);color:#fff;font-size:16px;font-weight:600;margin-top:10px;}
+  .btn:disabled{opacity:.4;}
+  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);}
+  .btn.danger{background:#8e2a20;}
+  input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);
+    background:var(--card2);color:var(--txt);font-size:16px;outline:none;margin-top:8px;}
+  .row{display:flex;gap:8px;} .row>*{flex:1;}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#666;margin-right:6px;}
+  .dot.on{background:var(--ok);} .dot.off{background:var(--red);}
+  .bar{position:fixed;left:0;right:0;top:0;height:0;overflow:hidden;display:flex;
+    align-items:center;justify-content:center;font-size:13px;color:#fff;z-index:99;
+    transition:height .2s ease;}
+  .bar.show{height:34px;}
+  .bar.yellow{background:#8a6417;} .bar.green{background:#1e7a46;} .bar.red{background:#8e2a20;}
+  .big{text-align:center;font-size:18px;line-height:1.7;}
+  .huge{text-align:center;font-size:30px;font-weight:800;color:var(--gold);}
+  .kicker{text-align:center;font-size:12px;color:var(--gold);letter-spacing:2px;margin-bottom:6px;}
+  .hint{font-size:12px;color:var(--dim);text-align:center;line-height:1.7;margin-top:6px;}
+  .plist .p{display:flex;padding:8px 2px;font-size:14px;border-bottom:1px dashed #26313d;}
+  .plist .p:last-child{border:none;}
+  .plist .p .sc{color:var(--gold);font-weight:800;}
+  .tag{font-size:11px;border-radius:20px;padding:2px 8px;background:#2a2415;color:var(--gold);margin-left:6px;}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;}
+  .opt{min-height:56px;border-radius:12px;border:1px solid var(--line);background:var(--card2);
+    color:var(--txt);font-size:18px;font-weight:700;}
+  .opt.on{border-color:var(--accent);background:#2a1a15;color:var(--accent);}
+  .opt:disabled{opacity:.5;}
+  .timer{text-align:center;font-size:28px;font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums;}
+  .debug{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));
+    display:flex;gap:8px;z-index:60;}
+  .debug button{flex:1;min-height:44px;border-radius:12px;border:1px solid var(--line);
+    background:#241a1a;color:#ff9b8a;font-size:13px;}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--dim);
+    line-height:1.8;word-break:break-all;}
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div id="view"></div>
+
+<div class="debug">
+  <button id="killBtn">杀掉自己（模拟房主掉线）</button>
+  <button id="resetBtn">重置本局</button>
+</div>
+
+<script>
+window.onerror = function(m, s, l){
+  try{ document.getElementById("view").innerHTML =
+    '<div class="card"><div class="big" style="color:#ff9b8a">出错了：'+m+'（'+l+'）</div></div>'; }catch(e){}
+};
+
+/* ===================== 配置 ===================== */
+const PREFIX = "rl/";
+const BEAT_MS = 2000;        // 心跳
+const SNAP_MS = 3000;        // 快照
+const RELAY_MS = 12000;      // 失联判定
+const GRACE_MS = 3000;       // 让别人先试的静默等待
+const PEER_MS = 12000;       // 心跳在这个时间内算"活着"
+const BROKERS = ["wss://broker.hivemq.com:8884/mqtt","wss://broker.emqx.io:8084/mqtt",
+                 "wss://test.mosquitto.org:8081/mqtt"];
+
+/* ===================== 极简 MQTT ===================== */
+let brokerIdx = 0;
+class MiniMqtt{
+  constructor(onMessage, onStatus){
+    this.onMessage = onMessage || function(){};
+    this.onStatus = onStatus || function(){};
+    this.ws = null; this.connected = false; this.subs = new Set();
+    this.retry = 0; this.fails = 0;
+  }
+  connect(){
+    const self = this, url = BROKERS[brokerIdx % BROKERS.length];
+    try{ this.ws = new WebSocket(url, ["mqtt"]); }catch(e){ this.onStatus("error"); return; }
+    this.ws.binaryType = "arraybuffer";
+    this.ws.onopen = function(){
+      self.send(self._connect("r" + Math.random().toString(36).slice(2,9)));
+      self.ping = setInterval(function(){ self.send(new Uint8Array([0xC0,0x00])); }, 30000);
+    };
+    this.ws.onmessage = function(e){ self._handle(new Uint8Array(e.data)); };
+    this.ws.onclose = function(){
+      self.connected = false; clearInterval(self.ping); self.onStatus("closed");
+      self.fails++; if(self.fails >= 3){ brokerIdx = (brokerIdx+1)%BROKERS.length; self.fails = 0; }
+      setTimeout(function(){ self.connect(); }, Math.min(8000, 600*(++self.retry)));
+    };
+    this.ws.onerror = function(){ self.onStatus("error"); };
+  }
+  _len(n){ const o=[]; do{ let b=n%128; n=Math.floor(n/128); if(n) b|=0x80; o.push(b);}while(n); return o; }
+  _pack(h,b){ return new Uint8Array([h].concat(this._len(b.length), b)); }
+  _connect(cid){
+    const enc = new TextEncoder(), nm = enc.encode("MQTT"), id = enc.encode(cid);
+    const b = [0x00, nm.length];
+    for(const x of nm) b.push(x);
+    b.push(0x04, 0x02, 0x00, 0x3c, (id.length>>8)&0xff, id.length&0xff);
+    for(const x of id) b.push(x);
+    return this._pack(0x10, b);
+  }
+  subscribe(t){
+    this.subs.add(t); if(!this.connected) return;
+    const e = new TextEncoder().encode(t);
+    const b = [0x00,0x01,(e.length>>8)&0xff,e.length&0xff];
+    for(const x of e) b.push(x);
+    b.push(0x00); this.send(this._pack(0x82,b));
+  }
+  publish(t,obj,retain){
+    if(!this.connected) return;
+    const et = new TextEncoder().encode(t), em = new TextEncoder().encode(JSON.stringify(obj));
+    const b = [(et.length>>8)&0xff, et.length&0xff];
+    for(const x of et) b.push(x);
+    for(const x of em) b.push(x);
+    this.send(this._pack(retain ? 0x31 : 0x30, b));
+  }
+  send(u8){ if(this.ws && this.ws.readyState === 1) this.ws.send(u8); }
+  _handle(d){
+    if(!d.length) return;
+    const type = d[0]>>4;
+    let i=1, mult=1, len=0;
+    while(i<d.length){ const b=d[i++]; len += (b&0x7f)*mult; mult*=128; if(!(b&0x80)) break; }
+    if(type === 2){ this.connected = true; this.retry = 0; this.fails = 0; this.onStatus("ok");
+      for(const t of this.subs) this.subscribe(t); return; }
+    if(type === 3){
+      const tl = (d[i]<<8)|d[i+1]; i += 2;
+      const topic = new TextDecoder().decode(d.slice(i,i+tl)); i += tl;
+      const payload = new TextDecoder().decode(d.slice(i, i+(len-2-tl)));
+      try{ this.onMessage(topic, JSON.parse(payload)); }catch(e){}
+    }
+  }
+}
+
+/* ===================== 全局状态 ===================== */
+const S = {
+  pid:"", name:"", code:"", net:"", dead:false,
+  isHost:false, hostPid:"", hostEpoch:0,
+  lastHostBeatAt:0, lastStateAt:0, state:null,
+  peers:{}, enterAt:0, mq:null,
+  relaySince:0, uiBar:null, uiBarUntil:0, killed:false,
+  snapSeenEpoch:0
+};
+
+/* 房主内存里的 R（可快照） */
+let R = null;
+function freshRoom(){
+  return { phase:"lobby", players:[], qi:0, round:0, scores:{},
+    question:null, votes:{}, deadline:0, startedAt:0, epoch:0,
+    qlist:QUESTIONS.map(function(q,i){ return i; }) };
+}
+const QUESTIONS = [
+  "哪种水果热量最低？", "一周有几天？", "水的沸点是多少度？",
+  "一年有几个月？", "哪种动物会冬眠？"
+];
+
+/* ===================== 视图工具 ===================== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>"]/g,c=>({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const ph = c => PREFIX + c;
+const now = () => Date.now();
+
+function showBar(text, kind, ms){
+  const b = $("bar");
+  b.textContent = text;
+  b.className = "bar " + kind + " show";
+  clearTimeout(showBar._t);
+  if(ms){ showBar._t = setTimeout(function(){ b.className = "bar"; }, ms); }
+}
+function hideBar(){ $("bar").className = "bar"; }
+
+/* ===================== 房主逻辑（很简单的答题） ===================== */
+function hostTick(){
+  if(!S.isHost || !R || S.killed) return;
+  const n = now();
+  if(R.phase === "question" && n >= R.deadline){
+    R.phase = "reveal";
+    R.deadline = n + 4000;
+    // 计分：答对的人 +1
+    Object.keys(R.votes).forEach(function(pid){
+      if(R.votes[pid] === R.answer && R.scores[pid] !== undefined) R.scores[pid]++;
+    });
+    hostBroadcast();
+  } else if(R.phase === "reveal" && n >= R.deadline){
+    nextQuestion();
+  } else if(R.phase === "vote" && n >= R.deadline){
+    R.phase = "question"; R.deadline = n + 12000; R.votes = {};
+    hostBroadcast();
+  }
+}
+function nextQuestion(){
+  R.round++;
+  R.qi = (R.qi + 1) % QUESTIONS.length;
+  R.question = QUESTIONS[R.qi];
+  R.answer = 1 + Math.floor(Math.random()*3);      // 1..3
+  R.votes = {};
+  R.phase = "question";
+  R.deadline = now() + 12000;
+  hostBroadcast();
+}
+function startGame(){
+  if(!S.isHost) return;
+  R.players.forEach(function(p){ R.scores[p.pid] = 0; });
+  R.epoch = S.hostEpoch;
+  nextQuestion();
+}
+function hostBroadcast(){
+  if(!S.isHost || !S.mq || !S.mq.connected) return;
+  const st = viewFor();
+  R.players.forEach(function(p){
+    S.mq.publish(ph(S.code) + "/p/" + p.pid, { type:"state", state: st });
+  });
+  S.state = st; S.lastStateAt = now();
+  render();
+}
+function viewFor(){
+  return {
+    code:S.code, epoch:S.hostEpoch, hostPid:S.pid, phase:R.phase,
+    players: R.players.map(function(p){ return { pid:p.pid, name:p.name, score:R.scores[p.pid]||0 }; }),
+    question: R.phase === "question" ? R.question : (R.question || ""),
+    answer: R.phase === "reveal" ? R.answer : null,
+    votesCount: Object.keys(R.votes).length,
+    myVote: null,
+    serverNow: now(), deadline: R.deadline, round: R.round
+  };
+}
+
+/* ===================== 快照 ===================== */
+function makeSnap(){
+  return {
+    type:"snap", code:S.code, pid:S.pid, epoch:S.hostEpoch, ts:now(),
+    R: {
+      phase:R.phase, players:R.players, qi:R.qi, round:R.round,
+      scores:R.scores, question:R.question, answer:R.answer,
+      votes:R.votes, deadline:R.deadline, startedAt:R.startedAt
+    }
+  };
+}
+function publishSnap(){
+  if(!S.isHost || !R || !S.mq || S.killed) return;
+  S.mq.publish(ph(S.code) + "/snap", makeSnap(), true);
+}
+
+/* ===================== 网络 ===================== */
+function connect(){
+  S.mq = new MiniMqtt(onMsg, function(st){
+    S.net = st;
+    if(st === "ok") onReady();
+    render();
+  });
+  S.mq.connect();
+}
+function onReady(){
+  if(!S.code || !S.pid) return;
+  ["/h","/host","/a","/snap","/p/" + S.pid].forEach(function(suf){
+    S.mq.subscribe(ph(S.code) + suf);
+  });
+  beat();
+  setInterval(beat, BEAT_MS);
+  setInterval(relayCheck, 1000);
+  setInterval(function(){ if(S.isHost){ hostTick(); } }, 500);
+  setInterval(publishSnap, SNAP_MS);
+  requestJoin();
+  setTimeout(requestJoin, 800);
+  setTimeout(requestJoin, 2000);
+}
+function beat(){
+  if(!S.mq || !S.mq.connected || S.killed) return;
+  if(S.pausedBeat) return;                    // 测试用：模拟切后台
+  S.mq.publish(ph(S.code) + "/h", { pid:S.pid, name:S.name, isHost:S.isHost,
+    epoch:S.hostEpoch, enterAt:S.enterAt, ts:now() });
+  if(S.isHost){
+    // 连接刚恢复时那条 retained 可能发丢了，心跳里补一次
+    S.mq.publish(ph(S.code) + "/host", { pid:S.pid, name:S.name, epoch:S.hostEpoch,
+      enterAt:S.enterAt, ts:now() }, true);
+  }
+  S.peers[S.pid] = { name:S.name, enterAt:S.enterAt, last:now(), isHost:S.isHost, epoch:S.hostEpoch };
+  for(const k in S.peers){ if(now() - S.peers[k].last > 30000) delete S.peers[k]; }
+}
+function requestJoin(){
+  if(!S.mq || !S.mq.connected) return;
+  S.mq.publish(ph(S.code) + "/a", { type:"join", pid:S.pid, name:S.name, enterAt:S.enterAt });
+}
+
+/* ===================== 接力核心 ===================== */
+function relayCheck(){
+  if(S.killed) return;
+  const silence = now() - (S.lastHostBeatAt || 0);
+
+  // 自己有更高 epoch 的房主，就不用管
+  if(S.isHost) return;
+
+  if(silence < RELAY_MS){
+    if(silence > 6000 && !S.killed){
+      showBar("房主好像走开了，等他 " + Math.ceil((RELAY_MS - silence)/1000) + " 秒…", "yellow");
+    } else if(silence > 3000){
+      // 还在容忍期，不提示或轻提示
+    }
+    return;
+  }
+
+  // 超过 12 秒没人管 → 选接力人
+  const cands = Object.keys(S.peers).filter(function(pid){
+    return now() - S.peers[pid].last <= PEER_MS;
+  });
+  if(cands.length === 0){ cands.push(S.pid); }
+  cands.sort(function(a,b){
+    const ea = (S.peers[a] && S.peers[a].enterAt) || 0;
+    const eb = (S.peers[b] && S.peers[b].enterAt) || 0;
+    if(ea !== eb) return ea - eb;
+    return a < b ? -1 : (a > b ? 1 : 0);
+  });
+
+  if(cands.length <= 1 && cands[0] === S.pid){
+    showBar("房间解散了，重新开一局", "red");
+    return;
+  }
+
+  if(cands[0] !== S.pid){
+    // 不是候选人：静默等待新 /host
+    showBar("等 " + (S.peers[cands[0]] ? S.peers[cands[0]].name : cands[0]) + " 接手…", "yellow");
+    return;
+  }
+
+  // 我是候选人：先等 3 秒看看有没有人抢先
+  if(!S.relaySince) S.relaySince = now();
+  if(now() - S.relaySince < GRACE_MS){
+    showBar("我准备接手房主…", "yellow");
+    return;
+  }
+  becomeHost();
+}
+
+function becomeHost(){
+  if(S.isHost) return;
+  S.relaySince = 0;
+  S.isHost = true;
+  S.hostPid = S.pid;
+  S.hostEpoch = (S.hostEpoch || 0) + 1;
+  S.lastHostBeatAt = now();
+
+  // 先恢复最近快照
+  let restored = null;
+  try{
+    if(S.snapRaw && S.snapRaw.R) restored = S.snapRaw;
+  }catch(e){}
+
+  if(restored){
+    R = freshRoom();
+    Object.keys(restored.R).forEach(function(k){ R[k] = restored.R[k]; });
+    R.players = restored.R.players || [{ pid:S.pid, name:S.name }];
+    // 补上自己（万一快照里没有）
+    if(!R.players.some(function(p){ return p.pid === S.pid; })){
+      R.players.push({ pid:S.pid, name:S.name });
+    }
+    // 剩余时间按剩余秒数接上，不留负数
+    if(R.deadline && R.deadline < now()){ R.deadline = now() + 8000; }
+    if(!R.scores) R.scores = {};
+    R.players.forEach(function(p){ if(R.scores[p.pid] === undefined) R.scores[p.pid] = 0; });
+  } else {
+    R = freshRoom();
+    R.players = Object.keys(S.peers).map(function(pid){
+      return { pid:pid, name:(S.peers[pid] || {}).name || pid };
+    });
+    if(!R.players.some(function(p){ return p.pid === S.pid; })) R.players.push({ pid:S.pid, name:S.name });
+    R.players.forEach(function(p){ R.scores[p.pid] = 0; });
+    R.phase = "lobby";
+    R.deadline = 0;
+  }
+
+  // 发布带更高 epoch 的房主记录
+  S.mq.publish(ph(S.code) + "/host", { pid:S.pid, name:S.name, epoch:S.hostEpoch,
+    enterAt:S.enterAt, ts:now() }, true);
+  publishSnap();
+  hostBroadcast();
+  showBar("你接手了房主", "green", 1500);
+  render();
+}
+
+/* ===================== 消息 ===================== */
+function onMsg(topic, msg){
+  if(!msg || !msg.type && !msg.pid && msg.ts === undefined) {
+    // 快照没有 type 时也允许
+  }
+  if(topic === ph(S.code) + "/snap"){
+    S.snapRaw = msg;
+    S.snapSeenEpoch = msg.epoch || 0;
+    return;
+  }
+  if(topic === ph(S.code) + "/h"){
+    S.peers[msg.pid] = { name:msg.name, enterAt:msg.enterAt, last:now(),
+      isHost:!!msg.isHost, epoch:msg.epoch || 0 };
+    if(msg.pid !== S.pid && msg.isHost){
+      S.lastHostBeatAt = now();
+      const e = msg.epoch || 0;
+      const loseByEpoch = e > S.hostEpoch;
+      // 同 epoch 时按 (enterAt, pid) 排队，先进来的赢
+      const loseByRank = e === S.hostEpoch && S.isHost &&
+        rankLess(rankOf(msg.enterAt, msg.pid), myRank());
+      if(loseByEpoch || loseByRank){
+        if(S.isHost){ demote(); }
+        S.hostEpoch = e;
+        S.hostPid = msg.pid;
+        hideBar();
+        render();
+      }
+    }
+    return;
+  }
+  if(topic === ph(S.code) + "/host"){
+    const e = msg.epoch || 0;
+    // 无条件认更高 epoch
+    if(e > S.hostEpoch){
+      if(S.isHost) demote();
+      S.hostEpoch = e; S.hostPid = msg.pid; S.lastHostBeatAt = now();
+      showBar((msg.name || msg.pid) + " 接手了房主", "green", 1500);
+      render();
+    }
+    return;
+  }
+  if(topic === ph(S.code) + "/a"){
+    if(msg.type === "join" && S.isHost && R){
+      if(!R.players.some(function(p){ return p.pid === msg.pid; })){
+        R.players.push({ pid:msg.pid, name:msg.name });
+        R.scores[msg.pid] = 0;
+        hostBroadcast();
+      }
+      return;
+    }
+    if(msg.type === "vote" && S.isHost && R && R.phase === "question"){
+      R.votes[msg.pid] = msg.choice;
+      hostBroadcast();
+      return;
+    }
+    if(msg.type === "start" && S.isHost){ startGame(); return; }
+    return;
+  }
+  if(topic === ph(S.code) + "/p/" + S.pid){
+    if(msg.type === "state"){
+      S.state = msg.state; S.lastStateAt = now();
+      if(msg.state.hostPid && msg.state.hostPid !== S.pid){
+        S.lastHostBeatAt = now();
+        S.hostPid = msg.state.hostPid;
+        S.hostEpoch = Math.max(S.hostEpoch, msg.state.epoch || 0);
+      }
+      render();
+    }
+  }
+}
+function myRank(){ return [S.enterAt || 0, S.pid]; }
+function rankOf(enterAt, pid){ return [enterAt || 0, pid]; }
+function rankLess(a, b){
+  if(a[0] !== b[0]) return a[0] < b[0];
+  return a[1] < b[1];
+}
+
+function demote(){
+  S.isHost = false;
+  R = null;
+  showBar("房主换人了，你变回玩家", "yellow", 1500);
+  requestJoin();
+  render();
+}
+
+/* ===================== 交互 ===================== */
+function actVote(choice){
+  if(S.isHost && R && R.phase === "question"){
+    R.votes[S.pid] = choice; hostBroadcast(); return;
+  }
+  S.mq.publish(ph(S.code) + "/a", { type:"vote", pid:S.pid, choice:choice });
+}
+function actStart(){
+  if(S.isHost) startGame();
+  else S.mq.publish(ph(S.code) + "/a", { type:"start", pid:S.pid });
+}
+
+/* 杀掉自己：停掉心跳和房主职责，但不关页面 */
+function killSelf(){
+  S.killed = true;
+  S.isHost = false;
+  R = null;
+  S.hostEpoch = S.hostEpoch || 0;
+  showBar("你已经被杀掉（模拟掉线），等别人接手", "red");
+  render();
+}
+function resetRoom(){
+  location.reload();
+}
+
+/* ===================== 渲染 ===================== */
+function render(){
+  const v = $("view");
+  if(!S.code){ v.innerHTML = viewJoin(); return; }
+  const st = S.state;
+  const net = S.net === "ok" ? "已连接" : "连接中/重连";
+  let h = '<div class="sub"><span class="dot ' + (S.net==="ok"?"on":"off") + '"></span>' + net +
+    " · 房间 " + esc(S.code) + " · epoch " + S.hostEpoch +
+    (S.isHost ? ' <span class="tag">我是房主</span>' : "") +
+    (S.killed ? ' <span class="tag" style="background:#3a1717;color:#ff9b8a">已掉线</span>' : "") + "</div>";
+
+  if(S.killed){
+    h += '<div class="card"><div class="big">你已经"死"了</div>' +
+      '<div class="hint">这一页不再发心跳、不再当房主。<br>其他手机应该会在 12 秒内选出一个新房主。</div>' +
+      '<button class="btn ghost" onclick="location.reload()">复活（刷新）</button></div>';
+    v.innerHTML = h; return;
+  }
+
+  if(!st && !S.isHost){
+    h += '<div class="card"><div class="big">等房主发状态…</div>' +
+      '<div class="hint">如果一直这样，说明房间码不对，或者房主还没起来</div></div>';
+    v.innerHTML = h; return;
+  }
+
+  if(S.isHost && R){
+    h += viewHost();
+  } else if(st){
+    h += viewPlayer(st);
+  }
+  v.innerHTML = h;
+}
+function viewHost(){
+  const inGame = R.phase !== "lobby";
+  let h = '<div class="card"><div class="kicker">房主面板</div>';
+  h += '<div class="plist">';
+  R.players.forEach(function(p){
+    h += '<div class="p"><span style="flex:1">' + esc(p.name) +
+      (p.pid === S.pid ? "（你）" : "") + '</span><span class="sc">' + (R.scores[p.pid]||0) + "</span></div>";
+  });
+  h += "</div>";
+  if(R.players.length < 2) h += '<div class="hint">至少 2 个人才能开始</div>';
+  h += "</div>";
+
+  if(!inGame){
+    h += '<button class="btn" ' + (R.players.length<2?"disabled":"") + ' onclick="actStart()">开始</button>';
+  } else {
+    h += '<div class="card"><div class="kicker">第 ' + R.round + ' 题</div>' +
+      '<div class="big">' + esc(R.question) + "</div>";
+    if(R.phase === "question"){
+      const left = Math.max(0, Math.ceil((R.deadline - now())/1000));
+      h += '<div class="timer">' + left + ' 秒</div>';
+      h += '<div class="hint">已收 ' + Object.keys(R.votes).length + " / " + R.players.length + " 票</div>";
+      h += '<div class="opts">';
+      [1,2,3,4].forEach(function(n){
+        h += '<button class="opt" onclick="actVote(' + n + ')">选项 ' + n + "</button>";
+      });
+      h += "</div>";
+    } else {
+      h += '<div class="huge">答案：' + R.answer + "</div>";
+      h += '<div class="hint">4 秒后下一题</div>';
+    }
+    h += "</div>";
+  }
+  return h;
+}
+function viewPlayer(st){
+  let h = '<div class="card"><div class="plist">';
+  (st.players||[]).forEach(function(p){
+    h += '<div class="p"><span style="flex:1">' + esc(p.name) +
+      (p.pid === S.pid ? "（你）" : "") + '</span><span class="sc">' + (p.score||0) + "</span></div>";
+  });
+  h += "</div></div>";
+
+  if(st.phase === "lobby" || !st.phase){
+    h += '<div class="hint">等房主点开始</div>';
+    return h;
+  }
+  h += '<div class="card"><div class="kicker">第 ' + (st.round||0) + ' 题</div>' +
+    '<div class="big">' + esc(st.question||"") + "</div>";
+  if(st.phase === "question"){
+    const left = Math.max(0, Math.ceil(((st.deadline||0) - (st.serverNow||0))/1000));
+    h += '<div class="timer">' + left + ' 秒</div>';
+    h += '<div class="opts">';
+    [1,2,3,4].forEach(function(n){
+      h += '<button class="opt" onclick="actVote(' + n + ')">选项 ' + n + "</button>";
+    });
+    h += "</div>";
+  } else {
+    h += '<div class="huge">答案：' + st.answer + "</div>";
+  }
+  h += "</div>";
+  return h;
+}
+
+/* ===================== 进房 ===================== */
+function joinRoom(){
+  const code = (($("code")||{}).value || "").trim().toUpperCase();
+  const name = (($("name")||{}).value || "").trim();
+  if(code.length < 2 || !name) return;
+  S.code = code; S.name = name;
+  S.pid = "u" + Math.random().toString(36).slice(2,7);
+  S.enterAt = now();
+  S.lastHostBeatAt = now();
+  connect();
+  render();
+}
+function viewJoin(){
+  return '<h1>房主接力 · 演示</h1>' +
+    '<div class="sub">房主掉线后，剩下的手机 12 秒内自动换主<br>分数和进度跟着走</div>' +
+    '<div class="card"><div style="font-size:13px;color:var(--dim)">房间码</div>' +
+    '<input id="code" placeholder="比如 R1" maxlength="8" value="R1">' +
+    '<div style="font-size:13px;color:var(--dim);margin-top:12px">你的名字</div>' +
+    '<input id="name" placeholder="小王" maxlength="8">' +
+    '<button class="btn" onclick="joinRoom()">进入</button></div>' +
+    '<div class="card mono">测试步骤：<br>1. 两台手机/两个窗口进同一个房间码<br>2. 房主点开始，答两题<br>3. 房主点底部「杀掉自己」<br>4. 另一个窗口 12 秒内会显示「你接手了房主」，分数还在</div>';
+}
+
+/* ===================== 启动 ===================== */
+$("killBtn").onclick = killSelf;
+$("resetBtn").onclick = resetRoom;
+
+(function boot(){
+  const q = new URLSearchParams(location.search);
+  if(q.get("auto")){
+    S.code = (q.get("code")||"R1").toUpperCase();
+    S.name = q.get("name") || ("玩家" + Math.floor(Math.random()*90+10));
+    S.pid = q.get("pid") || ("u" + Math.random().toString(36).slice(2,7));
+    S.enterAt = now(); S.lastHostBeatAt = now();
+    connect();
+    if(q.get("kill")){
+      setTimeout(function(){ killSelf(); }, parseInt(q.get("kill"),10));
+    }
+    /* ---- 测试钩子 ---- */
+    if(q.get("forcehost")) setTimeout(function(){ if(!S.isHost) becomeHost(); }, 1200);
+    if(q.get("autostart")){
+      setInterval(function(){
+        if(S.isHost && R && R.phase === "lobby" && R.players.length >= 2) startGame();
+      }, 800);
+    }
+    if(q.get("pause")){
+      const a = parseInt(q.get("pause").split(":")[0], 10);
+      const b = parseInt(q.get("pause").split(":")[1], 10);
+      setTimeout(function(){ S.pausedBeat = true; }, a);
+      setTimeout(function(){ S.pausedBeat = false; }, b);
+    }
+
+    return;
+  }
+  render();
+})();
+</script>
+</body>
+</html>
