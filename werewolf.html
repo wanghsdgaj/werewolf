@@ -402,6 +402,7 @@ function beat(){
   S.mq.publish(topicHello(S.code), {type:"hello", pid:S.pid, name:S.name,
                                     isHost:!!S.isHost, ts:Date.now()});
   PEERS[S.pid] = {name:S.name, last:Date.now()};
+  if(!S.isHost && !S.state) requestJoin();
   // 清理掉线的人
   for(const k in PEERS){ if(Date.now() - PEERS[k].last > 12000) delete PEERS[k]; }
   if(!S.isHost) requestJoin();
@@ -432,10 +433,10 @@ function startClaimWatch(){
     if(S.isHost) return;
     if(hostSeen) return;
     const waited = Date.now() - enterAt;
-    if(waited > 3000 && waited < 8000){
+    if(waited > 1200 && waited < 3500){
       S.mq.publish(topicAction(S.code), {type:"whoishost", pid:S.pid});
     }
-    if(waited > 8000) claimHost();
+    if(waited > 3500) claimHost();
     if(S.hostPid && S.hostPid !== S.pid && waited > 20000 && !PEERS[S.hostPid]){
       dbg("host gone, reclaim by " + S.pid);
       claimHost();
@@ -465,6 +466,11 @@ function requestJoin(){
 
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
+  // 房主还没确立时先把 join 收着，自封房主后补进名单
+  if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
+    S.pending = S.pending || {};
+    S.pending[msg.pid] = { pid:msg.pid, name:msg.name };
+  }
   dbg("recv " + topic + " " + msg.type);
 
   // 心跳
