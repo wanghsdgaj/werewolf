@@ -56,6 +56,21 @@
   .flash{animation:fl .3s ease-in-out 4;}
   @keyframes fl{0%,100%{background:transparent}50%{background:#3a2a10}}
   .hidden{display:none!important;}
+
+  /* ---- 战报弹层 ---- */
+  #rbOverlay{position:fixed;inset:0;background:rgba(5,7,10,.94);z-index:200;
+    overflow-y:auto;padding:16px 14px calc(24px + env(safe-area-inset-bottom));}
+  .rbBox{max-width:520px;margin:0 auto;width:100%;box-sizing:border-box;}
+  .rbHead{display:flex;justify-content:space-between;align-items:center;
+    font-size:16px;padding:4px 2px 10px;}
+  .rbX{font-size:13px;color:var(--dim);}
+  .rbText{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:14px;font-size:14px;line-height:1.9;white-space:pre-wrap;margin:0 0 10px;
+    color:var(--txt);font-family:-apple-system,"PingFang SC",sans-serif;}
+  .rbBtns{display:flex;gap:8px;}
+  .rbBtns .btn{margin-top:0;}
+  .rbImgHint{font-size:12px;color:var(--dim);text-align:center;margin:14px 0 8px;}
+  .rbImg{width:100%;max-width:100%;height:auto;border-radius:12px;display:block;}
 </style>
 </head>
 <body>
@@ -308,7 +323,7 @@ function startGame(){
   if(R.players.length < 2) return "至少要 2 个人";
   R.questions = buildQuestionList().slice(0, R.total);
   R.qi = -1; R.phase = "lobby";
-  R.scores = {}; R.streak = {};
+  R.scores = {}; R.streak = {}; R.stats = { buzz:{}, correct:{}, maxStreak:{} };
   R.players.forEach(function(p){ R.scores[p.pid] = 0; R.streak[p.pid] = 0; });
   R.phase = "question";
   nextQuestion();
@@ -334,6 +349,8 @@ function nextQuestion(){
 function hostBuzz(pid){
   if(R.phase !== "question") return;
   if(Date.now() < R.lockUntil) return;
+  R.stats = R.stats || { buzz:{}, correct:{}, maxStreak:{} };
+  R.stats.buzz[pid] = (R.stats.buzz[pid] || 0) + 1;
   R.buzzed = pid; R.phase = "buzzed";
   R.deadline = Date.now() + 5000;
   clearTimeout(R.t);
@@ -352,6 +369,9 @@ function hostJudge(correct, note){
   if(pid && R.scores[pid] !== undefined){
     if(correct){
       R.streak[pid] = (R.streak[pid] || 0) + 1;
+      R.stats = R.stats || { buzz:{}, correct:{}, maxStreak:{} };
+      R.stats.correct[pid] = (R.stats.correct[pid] || 0) + 1;
+      R.stats.maxStreak[pid] = Math.max(R.stats.maxStreak[pid] || 0, R.streak[pid]);
       const gain = R.opts.streak ? (1 + Math.min(R.streak[pid]-1, 2)) : 1;
       R.scores[pid] += gain;
       R.lastGain = gain;
@@ -395,6 +415,7 @@ function viewFor(pid){
     buzzed: R.buzzed, buzzedName: R.buzzed && byPid(R.buzzed) ? byPid(R.buzzed).name : "",
     judged: R.judged, board: board,
     streak: R.streak || {}, lastGain: R.lastGain || 0, opts: R.opts,
+    report: (R.phase === "gameover") ? buildQuizReport() : null,
     bankMode: R.bankMode || "mix", customCount: parseQuizBank(QBANK.custom).items.length,
     deadline: R.deadline, serverNow: Date.now(),
     total: R.total
@@ -768,7 +789,10 @@ function viewOver(st){
          esc(p.name) + "</span><span class=\"pt\">" + p.score + "</span></div>";
   });
   h += "</div>";
+  window.__report = st.report || null;
+  h += "<div class=\"row\">";
   if(st.you && st.you.isHost) h += "<button class=\"btn\" onclick=\"act('again')\">再来一局</button>";
+  h += "<button class=\"btn ghost\" onclick=\"rbOpen(window.__report)\">生成战报</button></div>";
   return h;
 }
 
@@ -858,6 +882,294 @@ if(/selftest=1/.test(location.search)){
       var d=document.createElement("div"); d.id="selftest-out"; d.textContent="QT|" + out.join("|"); document.body.appendChild(d);
     }catch(e){ document.title = "QTERR|" + e.message; var d=document.createElement("div"); d.id="selftest-out"; d.textContent="QTERR|"+e.message; document.body.appendChild(d); }
   }, 400);
+}
+
+/* ============================================================
+   战报模块（内置到页面里，不依赖任何外部库）
+   rep = {
+     game:"默契考验", meta:"5 人 · 8 题",
+     rows:[{name:"阿哲", score:14}, ...],       // 已按分数降序
+     moments:[{label:"最默契的一题", text:"全场 5 个人里 4 个都想吃火锅"}, ...],
+     badgeLabel:"默契度", badgeValue:"67%"
+   }
+   ============================================================ */
+const RB = {};
+function rbEsc(s){
+  return String(s==null?"":s).replace(/[&<>"]/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];
+  });
+}
+function rbDate(){
+  const d = new Date();
+  return d.getFullYear() + " 年 " + (d.getMonth()+1) + " 月 " + d.getDate() + " 日";
+}
+
+/* ---------- 文字版 ---------- */
+function rbText(rep){
+  const out = [];
+  out.push("【" + rep.game + "・" + rep.meta + "】");
+  (rep.rows || []).forEach(function(r, i){
+    const m = i===0 ? "🥇 " : i===1 ? "🥈 " : i===2 ? "🥉 " : (i+1) + ". ";
+    out.push(m + r.name + " " + r.score + " 分");
+  });
+  (rep.moments || []).forEach(function(m){
+    out.push(m.label + "：" + m.text);
+  });
+  if(rep.badgeLabel && rep.badgeValue){
+    out.push("—— " + rep.badgeLabel + "：" + rep.badgeValue);
+  }
+  return out.join("\n");
+}
+
+/* ---------- 图片版 ---------- */
+function rbDraw(rep){
+  const W = 1080, H = 1350;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+
+  // 背景
+  const bg = g.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#1b2735");
+  bg.addColorStop(.55, "#0d1117");
+  bg.addColorStop(1, "#05070a");
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+  // 顶部一条暖色光
+  const glow = g.createRadialGradient(W/2, -80, 60, W/2, -80, 760);
+  glow.addColorStop(0, "rgba(232,98,44,.30)");
+  glow.addColorStop(1, "rgba(232,98,44,0)");
+  g.fillStyle = glow; g.fillRect(0, 0, W, 620);
+
+  const F = '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+  g.textAlign = "left";
+
+  // 标题
+  g.fillStyle = "#8b9bb0";
+  g.font = "500 30px " + F;
+  g.fillText("战报", 84, 132);
+
+  g.fillStyle = "#f2f5f8";
+  g.font = "800 74px " + F;
+  g.fillText(rep.game, 84, 224);
+
+  g.fillStyle = "#8b9bb0";
+  g.font = "500 30px " + F;
+  g.fillText(rep.meta, 86, 276);
+
+  // 分隔线
+  g.strokeStyle = "rgba(255,255,255,.10)";
+  g.lineWidth = 2;
+  g.beginPath(); g.moveTo(84, 316); g.lineTo(W-84, 316); g.stroke();
+
+  // 名次
+  const medals = ["#f0b429", "#c9d1d9", "#cd7f32"];
+  let y = 400;
+  (rep.rows || []).forEach(function(r, i){
+    const medal = i < 3;
+    if(medal){
+      g.fillStyle = medals[i];
+      g.beginPath();
+      g.roundRect ? g.roundRect(84, y-52, 10, 74, 5) : g.rect(84, y-52, 10, 74);
+      g.fill();
+    }
+    g.fillStyle = i < 3 ? "#f2f5f8" : "#c9d1d9";
+    g.font = (i < 3 ? "700 46px " : "600 40px ") + F;
+    g.fillText(r.name, medal ? 122 : 96, y);
+
+    g.textAlign = "right";
+    g.fillStyle = i < 3 ? medals[i] : "#8b9bb0";
+    g.font = (i < 3 ? "800 52px " : "700 40px ") + F;
+    g.fillText(String(r.score), W-84, y);
+    g.textAlign = "left";
+
+    y += medal ? 104 : 82;
+  });
+
+  // 两句“最……”
+  y += 26;
+  (rep.moments || []).forEach(function(m){
+    g.fillStyle = "#e8622c";
+    g.font = "700 30px " + F;
+    g.fillText(m.label, 84, y);
+    y += 46;
+
+    g.fillStyle = "#e8eef6";
+    g.font = "500 34px " + F;
+    // 简单换行：每行最多 17 个全角字宽度
+    const maxW = W - 168;
+    let line = "";
+    for(let i=0;i<m.text.length;i++){
+      const test = line + m.text[i];
+      if(g.measureText(test).width > maxW && line){
+        g.fillText(line, 84, y); y += 50; line = m.text[i];
+      } else line = test;
+    }
+    if(line){ g.fillText(line, 84, y); y += 50; }
+    y += 34;
+  });
+
+  // 徽章
+  if(rep.badgeLabel && rep.badgeValue){
+    const txt = rep.badgeLabel + " " + rep.badgeValue;
+    g.font = "700 34px " + F;
+    const tw = g.measureText(txt).width;
+    g.fillStyle = "rgba(240,180,41,.12)";
+    g.strokeStyle = "rgba(240,180,41,.55)";
+    g.lineWidth = 2;
+    const bx = 84, by = Math.min(y + 10, H - 190);
+    if(g.roundRect){
+      g.beginPath(); g.roundRect(bx, by, tw + 56, 72, 36); g.fill(); g.stroke();
+    } else { g.fillRect(bx, by, tw + 56, 72); }
+    g.fillStyle = "#f0b429";
+    g.fillText(txt, bx + 28, by + 48);
+    y = by + 100;
+  }
+
+  // 底部
+  g.strokeStyle = "rgba(255,255,255,.08)";
+  g.beginPath(); g.moveTo(84, H-120); g.lineTo(W-84, H-120); g.stroke();
+  g.fillStyle = "#6b7787";
+  g.font = "500 26px " + F;
+  g.fillText(rbSiteName(), 84, H-64);
+  g.textAlign = "right";
+  g.fillText(rbDate(), W-84, H-64);
+  g.textAlign = "left";
+
+  return cv;
+}
+function rbSiteName(){
+  try{
+    const h = location.hostname;
+    if(!h || location.protocol === "file:") return "今晚玩哪个";
+    return "今晚玩哪个 · " + h;
+  }catch(e){ return "今晚玩哪个"; }
+}
+
+/* ---------- 弹层 ---------- */
+function rbOpen(rep){
+  RB.rep = rep;
+  const old = document.getElementById("rbOverlay");
+  if(old) old.remove();
+
+  const txt = rbText(rep);
+  const mask = document.createElement("div");
+  mask.id = "rbOverlay";
+  mask.innerHTML =
+    '<div class="rbBox">' +
+      '<div class="rbHead"><b>战报</b><span class="rbX">关闭</span></div>' +
+      '<pre class="rbText" id="rbText">' + rbEsc(txt) + '</pre>' +
+      '<div class="rbBtns">' +
+        '<button class="btn ghost small" onclick="rbCopy()">复制文字</button>' +
+        '<button class="btn ghost small" onclick="rbClose()">关闭</button>' +
+      '</div>' +
+      '<div class="rbImgHint">长按图片保存 / 转发到群里</div>' +
+      '<div id="rbImgWrap"></div>' +
+    '</div>';
+  document.body.appendChild(mask);
+  mask.querySelector(".rbX").onclick = rbClose;
+
+  // 画图放到下一帧，别阻塞结算页
+  requestAnimationFrame(function(){
+    try{
+      const cv = rbDraw(rep);
+      const img = document.createElement("img");
+      img.src = cv.toDataURL("image/png");
+      img.className = "rbImg";
+      document.getElementById("rbImgWrap").appendChild(img);
+    }catch(e){
+      document.getElementById("rbImgWrap").innerHTML =
+        '<div class="hint">图没画出来：' + rbEsc(e.message) + '（文字版还能用）</div>';
+    }
+  });
+}
+function rbClose(){
+  const el = document.getElementById("rbOverlay");
+  if(el) el.remove();
+}
+function rbCopy(){
+  const t = document.getElementById("rbText").textContent;
+  const done = function(){ alert("已复制，去群里粘贴"); };
+  const fail = function(){
+    try{
+      const r = document.createRange();
+      r.selectNodeContents(document.getElementById("rbText"));
+      const sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(r);
+      alert("浏览器没给复制权限，文字已选中，手动长按复制");
+    }catch(e){ alert(t); }
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(done, fail);
+  } else fail();
+}
+
+
+/* ================= 战报 ================= */
+function buildQuizReport(){
+  const rows = R.players.map(function(p){
+    return { name:p.name, score: R.scores[p.pid] || 0 };
+  }).sort(function(a,b){ return b.score - a.score; });
+
+  const st = R.stats || { buzz:{}, correct:{}, maxStreak:{} };
+  let buzzKing = null, bestStreak = null;
+  R.players.forEach(function(p){
+    const bz = st.buzz[p.pid] || 0;
+    if(bz > 0 && (!buzzKing || bz > buzzKing.n)) buzzKing = { name:p.name, n:bz };
+    const ms = st.maxStreak[p.pid] || 0;
+    if(ms >= 2 && (!bestStreak || ms > bestStreak.n)) bestStreak = { name:p.name, n:ms };
+  });
+  let totalBuzz = 0, totalRight = 0;
+  R.players.forEach(function(p){
+    totalBuzz += st.buzz[p.pid] || 0;
+    totalRight += st.correct[p.pid] || 0;
+  });
+
+  const moments = [];
+  if(buzzKing) moments.push({ label:"抢得最凶", text:buzzKing.name + " 抢了 " + buzzKing.n + " 次" });
+  if(totalBuzz){
+    moments.push({ label:"全场答对率",
+      text: totalRight + " / " + totalBuzz + "　" + Math.round(totalRight*100/totalBuzz) + "%" });
+  }
+  if(bestStreak) moments.push({ label:"最长连对", text:bestStreak.name + " 连对 " + bestStreak.n + " 次" });
+
+  return {
+    game:"抢答器",
+    meta: R.players.length + " 人 · " + R.questions.length + " 题",
+    rows: rows, moments: moments,
+    badgeLabel:"", badgeValue:""
+  };
+}
+
+
+/* 自测：战报文字与画布 */
+if(/selftest=1/.test(location.search)){
+  setTimeout(function(){
+    try{
+      let rp, cv;
+      if("quiz" === "match"){
+        R.players = [{pid:"a",name:"阿哲"},{pid:"b",name:"小满"},{pid:"c",name:"老K"}];
+        R.scores = {a:14,b:11,c:9};
+        R.qs = [["今晚吃什么",["火锅","烧烤","日料","家常菜"]]];
+        R.history = [{qi:0,total:3,bestN:2,bestAns:"火锅",lone:{name:"老K",ans:"日料"}}];
+        rp = buildMatchReport();
+      } else {
+        R.players = [{pid:"a",name:"阿哲"},{pid:"b",name:"小满"},{pid:"c",name:"老K"}];
+        R.scores = {a:9,b:5,c:2};
+        R.questions = [1,2,3,4,5,6,7,8];
+        R.stats = { buzz:{a:5,b:3,c:1}, correct:{a:4,b:1,c:0}, maxStreak:{a:3,b:1,c:0} };
+        rp = buildQuizReport();
+      }
+      cv = rbDraw(rp);
+      var d = document.createElement("div");
+      d.id = "rb-out";
+      d.textContent = "RB|" + cv.width + "x" + cv.height + "|" + rbText(rp).replace(/\n/g, " / ");
+      document.body.appendChild(d);
+    }catch(e){
+      var d2 = document.createElement("div"); d2.id="rb-out";
+      d2.textContent = "RBERR|" + e.message; document.body.appendChild(d2);
+    }
+  }, 1500);
 }
 </script>
 </body>
