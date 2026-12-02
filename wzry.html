@@ -285,6 +285,7 @@ function conflicts(c){
   const bans = c.ban || [];
   // 打野不能禁惩击
   if(c.lane === "打野" && bans.includes("惩击")) return "打野不能禁惩击";
+  if(c.lane === "打野" && (c.noitem||"").includes("打野刀")) return "打野不许出打野刀";
   const items = [];
   if(c.item) items.push([c.item, c.itemCat]);
   if(c.item2) items.push([c.item2, c.item2Cat]);
@@ -362,7 +363,12 @@ function generate(){
   renderOut();
   window.scrollTo({top: 240, behavior:"smooth"});
 }
-function reroll(i){ S.cards[i] = genOne(i); renderOut(); }
+function reroll(i){
+  const old = S.cards[i] || {};
+  // 保留分路和英雄（否则一重抽就撞路），只重抽技能/装备/任务/趣味
+  S.cards[i] = genOne(i, old.lane, old.hero);
+  renderOut();
+}
 
 /* ================= 渲染 ================= */
 function renderSetup(){
@@ -438,7 +444,7 @@ if(/auto=1/.test(location.search)) setTimeout(generate, 60);
 /* 自测：?selftest=1 跑 3000 张卡，统计冲突和重复 */
 if(/selftest=1/.test(location.search)){
   setTimeout(function(){
-    var bad = 0, dupLane = 0, dupHero = 0, noJungle = 0, ROUNDS = 600;
+    var bad = 0, dupLane = 0, dupHero = 0, noJungle = 0, rerollBad = 0, ROUNDS = 600;
     var oldLv = S.level, oldP = S.players;
     S.level = 3; S.players = 5;
     for(var r=0;r<ROUNDS;r++){
@@ -449,10 +455,13 @@ if(/selftest=1/.test(location.search)){
       if(new Set(heroes).size !== heroes.length) dupHero++;
       if(lanes.indexOf("打野") < 0) noJungle++;
       S.cards.forEach(function(c){ if(conflicts(c)) bad++; });
+      var lb = S.cards[0].lane, hb = S.cards[0].hero;
+      reroll(0);
+      if(S.cards[0].lane !== lb || S.cards[0].hero !== hb) rerollBad++;
     }
     S.level = oldLv; S.players = oldP; S.cards = [];
     var msg = "共 " + (ROUNDS*5) + " 张卡｜冲突 " + bad + " 次｜分路重复 " + dupLane +
-              "/" + ROUNDS + " 局｜英雄重复 " + dupHero + "/" + ROUNDS + " 局｜无打野 " + noJungle + "/" + ROUNDS + " 局";
+              "/" + ROUNDS + " 局｜英雄重复 " + dupHero + "/" + ROUNDS + " 局｜无打野 " + noJungle + "/" + ROUNDS + " 局｜重抽换路 " + rerollBad + " 次";
     document.getElementById("out").innerHTML =
       "<div style=\"padding:16px;font-size:14px;line-height:1.9\">" + msg + "</div>";
     document.title = "SELFTEST|" + msg;
