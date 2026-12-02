@@ -1021,6 +1021,8 @@ function onMsg(topic, msg){
   }
   if(topic === ph(S.code)+"/p/"+S.pid){
     if(msg.type === "state"){
+      if(msg.state.phase === "read" && S.prevPhase !== "read"){ S.page = 0; }
+      S.prevPhase = msg.state.phase;
       S.state = msg.state; S.lastStateAt = Date.now();
       S.offs = (msg.state.serverNow||Date.now()) - Date.now();
       render();
