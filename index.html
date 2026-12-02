@@ -391,7 +391,7 @@ function boot(){
     noise(.04, "lowpass", 900, .06);          // 布料「噗」
   });
 
-  const times = [500, 1150, 1800, 2350, 2850, 3350];
+  const times = [500, 1550, 2600, 3650, 4500, 5250];
   const notes = [440, 494, 523, 587, 659, 784];   // 一条比一条高
   times.forEach(function(t, i){
     at(t, function(){
@@ -406,22 +406,22 @@ function boot(){
   });
 
   // 「…」三个
-  [3600, 3680, 3760].forEach(function(t, i){
+  [5500, 5580, 5660].forEach(function(t, i){
     at(t, function(){ $("t" + (i+1)).classList.add("on"); tone(1560, .035, "sine", .035); });
   });
 
   // —— 第二段：照片 ——
-  at(4400, function(){
+  at(6200, function(){
     const mp = $("mpic");
     mp.classList.add("in");
     $("thumb").classList.add("in");
     tone(523, .08, "sine", .05);
   });
 
-  at(4750, function(){ flipExpand(); });
+  at(6550, function(){ flipExpand(); });
 
   // 白点
-  [5300, 5380, 5460].forEach(function(t, i){
+  [7100, 7180, 7260].forEach(function(t, i){
     at(t, function(){
       $("p" + (i+1)).classList.add("on");
       tone([880, 830, 780][i], .05, "triangle", .05);   // 下行
@@ -429,7 +429,7 @@ function boot(){
   });
 
   // —— 第三段：弹幕 + 文案 ——
-  at(5600, function(){
+  at(7400, function(){
     DANMAKU.forEach(function(text, i){
       const d = document.createElement("div");
       d.className = "dm"; d.textContent = text;
@@ -442,7 +442,7 @@ function boot(){
   });
 
   // 主文案逐字砸落
-  at(6100, function(){
+  at(7950, function(){
     const wrap = $("mainline");
     const chars = TEXT.split("");
     const mel = [784, 740, 659, 587, 523, 440, 392];   // 下行，越落越泄气
@@ -452,7 +452,7 @@ function boot(){
     }).join("");
     // 每个字落地那一下「嗒」
     chars.forEach(function(c, i){
-      at(6100 + i*110 + 190, function(){
+      at(7950 + i*110 + 190, function(){
         const jitter = Math.pow(2, (Math.random()*4-2)/12);   // ±2 半音
         tone(mel[i] * jitter, .06, "triangle", .075);
       });
@@ -462,12 +462,12 @@ function boot(){
     setTimeout(function(){ $("stage").style.transform = ""; }, 90);
   });
 
-  at(7100, function(){
+  at(9000, function(){
     $("subline").classList.add("in");
     noise(.09, "bandpass", 1200, .045, 2400);        // 纸张
   });
 
-  at(7500, function(){
+  at(9400, function(){
     var st = $("stamp");
     st.style.opacity = "1";
     st.style.transform = "rotate(-9deg) scale(1)";
@@ -489,12 +489,12 @@ function boot(){
     }
   });
 
-  at(7900, function(){
+  at(9800, function(){
     $("cue").classList.add("in");
     noise(.55, "bandpass", 3000, .03);              // 铅笔沙沙
   });
 
-  at(8300, openGate);
+  at(10200, openGate);
 }
 
 /* FLIP：缩略图 → 全屏 */
