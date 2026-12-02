@@ -243,7 +243,8 @@ function viewFor(pid){
   const me = byPid(pid);
   const v = {code:ROOM.code, phase:ROOM.phase, round:ROOM.round,
     host:ROOM.players[0]?ROOM.players[0].pid:null,
-    players:ROOM.players.map(p=>({pid:p.pid,name:p.name,alive:p.alive,ready:p.ready})),
+    players:ROOM.players.map(p=>({pid:p.pid,name:p.name,alive:p.alive,ready:p.ready,
+      ...(ROOM.phase==='gameover'?{role:p.role}:{})})),
     log:ROOM.log.slice(-12), winner:ROOM.winner, dead:ROOM.dead, lynch:ROOM.lynch,
     deadline: ROOM.deadline||0, serverNow: Date.now(), capacity: ROOM.capacity,
     role_catalog:ROLES, presets:PRESETS, you:null};
@@ -361,10 +362,11 @@ function applyAction(pid, action, payload, fromHost){
 /* ============================================================
    MQTT 网络层（房主模式 / 玩家模式）
    ============================================================ */
-function topicAction(code){ return PREFIX + code + "/a"; }
-function topicPlayer(code, pid){ return PREFIX + code + "/p/" + pid; }
-function topicHello(code){ return PREFIX + code + "/h"; }
-function topicHost(code){ return PREFIX + code + "/host"; }
+let TC = "";   // 真实主题 = 房间码 + 可选口令，口令不对订阅不到任何东西
+function topicAction(code){ return PREFIX + (TC || code) + "/a"; }
+function topicPlayer(code, pid){ return PREFIX + (TC || code) + "/p/" + pid; }
+function topicHello(code){ return PREFIX + (TC || code) + "/h"; }
+function topicHost(code){ return PREFIX + (TC || code) + "/host"; }
 
 const PEERS = {};          // pid -> {name, last}
 let myHeartbeat = null, joinTimer = null;
@@ -539,6 +541,45 @@ function onMsg(topic, msg){
   }
 }
 
+/* ---------- 自动推进：天亮 8s，发言 75s，投票 50s ---------- */
+function autoPilot(){
+  if(!S.isHost) return;
+  clearTimeout(ROOM._t);
+  const now = Date.now(), ph = ROOM.phase;
+  const later = (ms, fn)=>{
+    ROOM._t = setTimeout(()=>{
+      try{ if(ROOM.phase === ph){ fn(); broadcast(); } }catch(e){}
+    }, Math.max(300, ms));
+  };
+  if(ph === "day_announce"){
+    const wasVote = !!ROOM.afterVote;
+    ROOM.deadline = now + 8000;
+    later(8000, ()=>{
+      if(wasVote){ beginNight(); }
+      else {
+        ROOM.phase = "day_discuss";
+        ROOM.players.forEach(p=>p.ready=false);
+        ROOM.deadline = Date.now() + 75000;
+      }
+    });
+  } else if(ph === "day_discuss"){
+    if(!ROOM.deadline || ROOM.deadline < now) ROOM.deadline = now + 75000;
+    later(ROOM.deadline - now, ()=>{
+      ROOM.phase = "day_vote"; ROOM.votes = {}; ROOM.deadline = Date.now() + 50000;
+    });
+  } else if(ph === "day_vote"){
+    if(!ROOM.deadline || ROOM.deadline < now) ROOM.deadline = now + 50000;
+    later(ROOM.deadline - now, ()=>{
+      ROOM.players.filter(p=>p.alive).forEach(p=>{
+        if(!(p.pid in ROOM.votes)) ROOM.votes[p.pid] = null;
+      });
+      resolveVote(); ROOM.deadline = 0;
+    });
+  } else {
+    ROOM.deadline = 0;
+  }
+}
+
 function broadcast(){
   if(!S.isHost) return;
   ROOM.code = S.code;
@@ -560,7 +601,9 @@ function joinRoom(){
   const name = (el("name").value||"").trim();
   if(code.length < 3) return showErr("房间码至少 3 位");
   if(!name) return showErr("填个名字");
-  S.code = code; S.name = name;
+  const pin = ((el("pin") && el("pin").value) || "").trim();
+  S.code = code; S.name = name; S.pin = pin;
+  TC = pin ? (code + "-" + pin) : code;
   const key = "ww_pid_" + code + "_" + name;
   S.pid = localStorage.getItem(key) || ("p" + rnd(8));
   localStorage.setItem(key, S.pid);
@@ -643,11 +686,13 @@ function joinView(){
   <div class="card">
     <div style="font-size:13px;color:var(--dim)">房间码（5 个人输一样的，随便定，比如 888）</div>
     <input id="code" placeholder="888" maxlength="6" inputmode="numeric" value="${esc(localStorage.getItem('ww_last')||'')}">
+    <div style="font-size:13px;color:var(--dim);margin-top:12px">口令（房主定，可留空）</div>
+    <input id="pin" placeholder="比如 4712" maxlength="8">
     <div style="font-size:13px;color:var(--dim);margin-top:12px">你的名字</div>
     <input id="name" placeholder="小王" maxlength="8">
     <button class="btn" onclick="joinRoom()">进入房间</button>
     ${S.err?`<div class="warn">${esc(S.err)}</div>`:""}
-    <div class="warn" style="margin-top:10px">人数 4—9 人，房间码一致才能进同一局</div>
+    <div class="warn" style="margin-top:10px">房间码 + 口令都要一致才能进同一局（口令房主随口告诉身边人）</div>
   </div>
   <div class="card" style="font-size:12.5px;color:var(--dim);line-height:1.8">
     <b style="color:var(--txt)">怎么玩</b><br>
@@ -743,6 +788,9 @@ function lobbyView(st, you){
     const okTotal = tot === CFG.cap, okWolf = w >= 1 && w < good;
     h += `<div class="${okTotal&&okWolf?'ok':'warn'}" style="margin-top:8px">
       身份合计 ${tot} / ${CFG.cap}${okTotal?"":"（对不上）"}　·　狼 ${w} / 好人 ${good}${okWolf?"":"（狼要 ≥1 且少于好人）"}</div>`;
+    if(CFG.cap <= 5 && w >= 2){
+      h += `<div class="warn">5 人 2 狼：第一夜死一个好人就变成 2:2 直接判狼胜，整局可能只有一夜。<br>想正常玩，狼人调成 1 个。</div>`;
+    }
     const canStart = (n===CFG.cap && okTotal && okWolf);
     h += `<button class="btn" style="${canStart?'':'opacity:.55;'}" onclick="startGame()">开始游戏</button>`;
     if(n !== CFG.cap) h += `<div class="warn">你设的是 ${CFG.cap} 人，现在到了 ${n} 人</div>`;
@@ -849,15 +897,25 @@ function announceView(st, you){
   return h;
 }
 function discussView(st, you){
-  const al = st.players.filter(p=>p.alive), done = al.filter(p=>p.ready).length;
-  let h = `<div class="card"><div class="big">轮流发言，说完点按钮</div>
-    <div class="sub" style="margin:0">已说完 ${done} / ${al.length}</div>`;
+  const al = st.players.filter(p=>p.alive);
+  const done = al.filter(p=>p.ready).length;
+  let h = `<div class="card"><div class="big">轮流发言（按下面顺序）</div>
+    <div class="plist" style="margin-top:8px">`;
+  al.forEach((p,i)=>{
+    const me = you && p.pid===you.pid;
+    h += `<div class="pitem ${me?"me":""}"><span class="nm">${i+1}. ${esc(p.name)}${me?"（你）":""}</span>
+      <span class="tag">${p.ready?"已说完":""}</span></div>`;
+  });
+  h += `</div>
+    <div class="sub" style="margin:8px 0 0">已说完 ${done} / ${al.length} · 每人约 25 秒</div>`;
   const me = you && st.players.find(p=>p.pid===you.pid);
   if(you && you.alive && me && !me.ready) h += `<button class="btn" onclick="act('speech_done')">我发言完了</button>`;
   else h += `<div class="ok">已记录，等其他人</div>`;
   if(you && you.is_host) h += `<button class="btn ghost small" onclick="act('to_vote')">直接进入投票</button>`;
-  return h + `</div>`;
+  h += `</div>`;
+  return h;
 }
+
 function voteView(st, you){
   if(!you || !you.alive) return `<div class="card"><div class="big">你已出局，不能投票</div></div>`;
   return targetList(st, you, true, "投出你认为的狼人（平票则无人出局）", "vote")
@@ -923,6 +981,7 @@ setInterval(()=>{ if(S.state && S.state.deadline) render(); }, 1000);
     setTimeout(()=>{
       const c = q.get("code")||"888", n = q.get("name")||("p"+rnd(3));
       S.code = c; S.name = n;
+      const pz = q.get("pin") || ""; TC = pz ? (c + "-" + pz) : c;
       S.pid = (q.get("pid") || ("p"+rnd(8)));
       S.isHost = false; ROOM.code = c; ROOM.players = [];
       S.screen="game"; S.joined=true; connectNet(); render();
