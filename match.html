@@ -202,15 +202,60 @@ function feedback(){ beep(880,140); try{ if(navigator.vibrate) navigator.vibrate
 document.addEventListener("click", unlockAudio, {once:true});
 
 /* ===== 房主逻辑 ===== */
+const LONE_LINES = [
+  "全场只有你一个人这么想。",
+  "你和这个世界没有默契。",
+  "你的答案很独特，独自美丽。",
+  "你确实活在自己的宇宙里。",
+  "这个选项被你一个人承包了。"
+];
 const R = { code:null, phase:"lobby", players:[], qs:[], qi:-1, answers:{}, scores:{},
-  total:8, mode:"group", revealOrder:[], revealN:0, majority:[], deadline:0, t:null };
+  total:8, mode:"group", revealOrder:[], revealN:0, majority:[], deadline:0, t:null,
+  lone:[], loneRoast:"", opts:{ lone:true }, bankMode:"mix" };
+
+/* ---- 自定义题库 ---- */
+const QBANK = { custom:[], skipped:[] };
+function loadCustom(){
+  try{
+    const raw = JSON.parse(localStorage.getItem("custom_questions_v1") || "{}");
+    QBANK.custom = Array.isArray(raw.match) ? raw.match : [];
+    R.bankMode = raw.matchMode === "custom" ? "custom" : "mix";
+  }catch(e){ QBANK.custom = []; }
+}
+function parseMatchBank(text){
+  const items = [], skipped = [];
+  String(text||"").split(/\r?\n/).forEach(function(line, idx){
+    const raw = line.trim();
+    if(!raw) return;
+    const f = raw.split("|").map(function(x){ return x.trim(); });
+    const ok = f.length === 5 && f[0] && f[1] && f[2] && f[3] && f[4];
+    if(!ok){ skipped.push(idx+1); return; }
+    items.push([f[0], [f[1],f[2],f[3],f[4]]]);
+  });
+  return { items:items, skipped:skipped };
+}
+function saveCustom(text){
+  const p = parseMatchBank(text);
+  QBANK.custom = p.items; QBANK.skipped = p.skipped;
+  try{
+    const raw = JSON.parse(localStorage.getItem("custom_questions_v1") || "{}");
+    raw.match = p.items;
+    localStorage.setItem("custom_questions_v1", JSON.stringify(raw));
+  }catch(e){}
+  return p;
+}
+function buildQuestionList(){
+  const all = (R.bankMode === "custom") ? QBANK.custom.slice()
+            : QBANK.custom.concat(QUESTIONS);
+  return all;
+}
 
 function byPid(pid){ return R.players.filter(function(p){ return p.pid === pid; })[0]; }
-function shuffled(){ const a=QUESTIONS.slice(); for(let i=a.length-1;i>0;i--){const j=rnd(i+1);const t=a[i];a[i]=a[j];a[j]=t;} return a; }
+function shuffled(src){ const a=(src||QUESTIONS).slice(); for(let i=a.length-1;i>0;i--){const j=rnd(i+1);const t=a[i];a[i]=a[j];a[j]=t;} return a; }
 
 function startGame(){
   if(R.players.length < 2) return "至少要 2 个人";
-  R.qs = shuffled().slice(0, R.total);
+  R.qs = shuffled(buildQuestionList()).slice(0, R.total);
   R.qi = -1; R.scores = {};
   R.players.forEach(function(p){ R.scores[p.pid] = 0; });
   nextQuestion();
@@ -251,12 +296,28 @@ function stepReveal(){
   let best = -1, bestN = 0;
   Object.keys(cnt).forEach(function(k){ if(cnt[k] > bestN){ bestN = cnt[k]; best = +k; } });
   R.majority = best >= 0 && bestN >= 2 ? [best] : [];
+  R.lone = [];
+  R.loneRoast = "";
   if(bestN >= 2){
     Object.keys(R.answers).forEach(function(pid){
       if(R.answers[pid] === best){
         R.scores[pid] = (R.scores[pid]||0) + (R.mode === "group" ? bestN : 1);
       }
     });
+  }
+  // 孤勇者：只有 1 个人选的选项 → 不得分反而 -1
+  if(R.opts && R.opts.lone){
+    Object.keys(cnt).forEach(function(k){
+      if(cnt[k] !== 1) return;
+      Object.keys(R.answers).forEach(function(pid){
+        if(R.answers[pid] === +k){
+          R.scores[pid] = (R.scores[pid]||0) - 1;
+          R.lone.push({ pid:pid, name:(byPid(pid)||{}).name || pid,
+            ans: (R.qs[R.qi] && R.qs[R.qi][1]) ? R.qs[R.qi][1][+k] : ("选项" + (k+1)) });
+        }
+      });
+    });
+    if(R.lone.length) R.loneRoast = LONE_LINES[Math.floor(Math.random()*LONE_LINES.length)];
   }
   R.phase = "score";
   broadcast();
@@ -300,14 +361,33 @@ function viewFor(pid){
     myAnswer: (R.answers[pid] === undefined ? null : R.answers[pid]),
     answeredN: answered, totalN: R.players.length,
     flips: flips, board: board, mode: R.mode, total: R.total,
+    lone: R.lone || [], loneRoast: R.loneRoast || "", opts: R.opts,
+    bankMode: R.bankMode, customCount: QBANK.custom.length,
     deadline: R.deadline, serverNow: Date.now()
   };
 }
-function broadcast(){
+/* ---- 广播节流 ---- */
+const BCAST = { last:{}, lastFull:0, sent:0, skipped:0, total:0 };
+function stateKey(st){
+  const c = JSON.parse(JSON.stringify(st));
+  delete c.serverNow;
+  if(c.deadline) c.deadline = Math.round(c.deadline/1000)*1000;
+  return JSON.stringify(c);
+}
+function broadcast(force){
   if(!S.isHost) return;
+  const t = Date.now();
+  const full = !!force || (t - BCAST.lastFull > 5000);
   R.players.forEach(function(p){
-    S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: viewFor(p.pid) });
+    const st = viewFor(p.pid);
+    const key = stateKey(st);
+    BCAST.total++;
+    if(full || BCAST.last[p.pid] !== key){
+      S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: st });
+      BCAST.last[p.pid] = key; BCAST.sent++;
+    } else { BCAST.skipped++; }
   });
+  if(full) BCAST.lastFull = t;
   S.state = viewFor(S.pid); S.lastStateAt = Date.now();
   render();
 }
@@ -404,6 +484,16 @@ function hostAction(pid, action, payload){
   if(action === "start") return startGame();
   if(action === "answer") return hostAnswer(pid, payload.choice);
   if(action === "total"){ R.total = payload.n || 8; broadcast(); return null; }
+  if(action === "toggleLone"){ R.opts.lone = !R.opts.lone; broadcast(); return null; }
+  if(action === "bankMode"){
+    R.bankMode = payload.m === "custom" ? "custom" : "mix";
+    try{
+      const raw = JSON.parse(localStorage.getItem("custom_questions_v1") || "{}");
+      raw.matchMode = R.bankMode;
+      localStorage.setItem("custom_questions_v1", JSON.stringify(raw));
+    }catch(e){}
+    broadcast(); return null;
+  }
   if(action === "mode"){ R.mode = payload.m || "group"; broadcast(); return null; }
   if(action === "again"){
     R.phase = "lobby"; R.qi = -1; R.scores = {}; R.answers = {};
@@ -433,7 +523,9 @@ function render(){
     el("view").innerHTML = h; return;
   }
   let h = "<div class=\"sub\"><span class=\"dot " + nc + "\"></span>" + nt +
-    " · 房间 " + esc(st.code) + " · " + esc(st.kicker||"") + "</div>";
+    " · 房间 " + esc(st.code) + " · " + esc(st.kicker||"") +
+    (st.you && st.you.isHost ? (" · 发送 " + BCAST.sent + " / 省 " +
+      (BCAST.total ? Math.round(BCAST.skipped*100/BCAST.total) : 0) + "%") : "") + "</div>";
   if(st.phase === "lobby") h += viewLobby(st);
   else if(st.phase === "ask") h += viewAsk(st);
   else if(st.phase === "reveal" || st.phase === "score") h += viewReveal(st);
@@ -459,6 +551,20 @@ function viewJoin(nc, nt){
     "4. 选得一样的人一起加分<br>5. 一共 8 题，最后看总分</div>";
 }
 
+/* ---- 自定义题目 UI ---- */
+let CUSTOM_OPEN = false;
+function CUSTOM_TEXT(){
+  return QBANK.custom.map(function(q){ return q[0] + "|" + q[1].join("|"); }).join("\n");
+}
+function toggleCustom(){ CUSTOM_OPEN = !CUSTOM_OPEN; render(); }
+function saveCustomFromUI(){
+  const e = document.getElementById("cq");
+  const p = saveCustom(e ? e.value : "");
+  alert("已保存 " + p.items.length + " 题" +
+    (p.skipped.length ? ("，跳过第 " + p.skipped.join("、") + " 行") : ""));
+  render();
+}
+
 function viewLobby(st){
   let h = "<div class=\"card\"><div class=\"kicker\">房间码</div><div class=\"code\">" + esc(st.code) + "</div>" +
     "<div class=\"hint\">已进入 " + st.players.length + " 人</div></div>";
@@ -473,6 +579,28 @@ function viewLobby(st){
         "onclick=\"act('mode',{m:'group'})\">同答案每人 +n</button>" +
       "<button class=\"btn ghost small\" style=\"display:inline-block;width:48%\" " +
         "onclick=\"act('mode',{m:'one'})\">每题 +1</button></div></div>";
+    h += "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">规则</div>" +
+      "<button class=\"btn ghost small\" onclick=\"act('toggleLone')\">孤勇者（只有 1 人选就 −1）：" +
+      (st.opts && st.opts.lone ? "开" : "关") + "</button></div>";
+
+    h += "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">自定义题目（已存 " +
+      st.customCount + " 题）</div>" +
+      "<button class=\"btn ghost small\" onclick=\"toggleCustom()\">" +
+      (CUSTOM_OPEN ? "收起" : "展开编辑") + "</button>";
+    if(CUSTOM_OPEN){
+      h += "<div class=\"hint\" style=\"text-align:left\">一行一题：题干|A|B|C|D</div>" +
+        "<textarea id=\"cq\" rows=\"6\" style=\"width:100%;padding:10px;border-radius:10px;" +
+        "border:1px solid var(--line);background:var(--card2);color:var(--txt);font-size:13px;" +
+        "font-family:ui-monospace,Menlo,monospace;margin-top:8px\">" + esc(CUSTOM_TEXT()) + "</textarea>" +
+        "<button class=\"btn small\" onclick=\"saveCustomFromUI()\">保存题目</button>" +
+        (QBANK.skipped.length ? "<div class=\"warn\">第 " + QBANK.skipped.join("、") +
+          " 行格式不对，已跳过</div>" : "");
+    }
+    h += "<div style=\"margin-top:10px\"><button class=\"btn ghost small\" onclick=\"act('bankMode',{m:'mix'})\">" +
+      ((st.bankMode||"mix")==="mix" ? "✓ " : "") + "内置+自定义</button>" +
+      "<button class=\"btn ghost small\" onclick=\"act('bankMode',{m:'custom'})\">" +
+      ((st.bankMode)==="custom" ? "✓ " : "") + "只用自定义</button></div></div>";
+
     h += "<button class=\"btn\" onclick=\"act('start')\">开始（" + st.total + " 题）</button>";
   } else {
     h += "<div class=\"card\"><div class=\"big\">等房主点开始</div></div>";
@@ -508,6 +636,30 @@ function viewReveal(st){
   });
   if(!st.flips || !st.flips.length) h += "<div class=\"hint\">翻牌中…</div>";
   h += "<div class=\"hint\">" + (st.phase === "score" ? "这一题算完了" : "一张一张翻") + "</div></div>";
+
+  if(st.phase === "score"){
+    // 加分区
+    const major = (st.flips || []).filter(function(f){ return f.major; });
+    if(major.length){
+      h += "<div class=\"card\"><div class=\"kicker\">有默契（加分）</div>";
+      major.forEach(function(f){
+        h += "<div class=\"flip major\"><span class=\"nm\">" + esc(f.name) +
+          "</span><span class=\"ans\">" + (f.ans === null ? "没答" : esc(f.ans)) + "</span></div>";
+      });
+      h += "</div>";
+    }
+    // 孤勇者
+    if(st.opts && st.opts.lone && st.lone && st.lone.length){
+      h += "<div class=\"card\" style=\"border-color:#8e2a20\"><div class=\"kicker\" style=\"color:#ff9b8a\">孤勇者（−1）</div>";
+      st.lone.forEach(function(x){
+        h += "<div class=\"flip\" style=\"border-color:#8e2a20\"><span class=\"nm\">" +
+          esc(x.name) + "</span><span class=\"ans\" style=\"color:#ff9b8a\">" +
+          esc(x.ans) + "</span></div>";
+      });
+      if(st.loneRoast) h += "<div class=\"hint\" style=\"color:#ff9b8a\">" + esc(st.loneRoast) + "</div>";
+      h += "</div>";
+    }
+  }
   return h;
 }
 
@@ -546,6 +698,7 @@ function joinRoom(){
   render();
 }
 
+loadCustom();
 (function boot(){
   try{
     const q = new URLSearchParams(location.search);
@@ -562,6 +715,34 @@ function joinRoom(){
 })();
 
 setInterval(function(){ if(S.screen === "game") render(); }, 1000);
+
+/* 自测：?selftest=1 验证解析与孤勇者 */
+if(/selftest=1/.test(location.search)){
+  setTimeout(function(){
+    try{
+      const out = [];
+      const p = parseMatchBank("题一|A|B|C|D\n坏行|只有两个\n题二|1|2|3|4");
+      out.push("items=" + p.items.length);
+      out.push("skipped=" + p.skipped.join(","));
+      R.players = [{pid:"a",name:"A"},{pid:"b",name:"B"},{pid:"c",name:"C"}];
+      R.scores = {a:0,b:0,c:0};
+      R.answers = {a:0,b:0,c:1};      // a、b 选 0（两个），c 独自选 1
+      R.qs = [["测试题", ["甲","乙","丙","丁"]]]; R.qi = 0;
+      R.revealOrder = ["a","b","c"]; R.revealN = 3;
+      R.mode = "group"; R.opts.lone = true;
+      stepReveal();
+      out.push("scores=" + JSON.stringify(R.scores));
+      out.push("lone=" + R.lone.length + ":" + (R.lone[0] ? R.lone[0].name : "-"));
+      // 关掉规则后再算一次
+      R.scores = {a:0,b:0,c:0}; R.answers = {a:0,b:0,c:1};
+      R.revealOrder = ["a","b","c"]; R.revealN = 3; R.opts.lone = false;
+      stepReveal();
+      out.push("offScores=" + JSON.stringify(R.scores));
+      document.title = "MT|" + out.join("|");
+      var d=document.createElement("div"); d.id="selftest-out"; d.textContent="MT|" + out.join("|"); document.body.appendChild(d);
+    }catch(e){ document.title = "MTERR|" + e.message; var d=document.createElement("div"); d.id="selftest-out"; d.textContent="MTERR|"+e.message; document.body.appendChild(d); }
+  }, 400);
+}
 </script>
 </body>
 </html>
