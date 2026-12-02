@@ -331,14 +331,15 @@ function onReady(){
   startClaim(); startHeal(); requestJoin();
 }
 function beat(){ if(S.mq && S.code) S.mq.publish(ph(S.code)+"/h",
-  { type:"hello", pid:S.pid, name:S.name, isHost:!!S.isHost, ts:Date.now() }); }
+  { type:"hello", pid:S.pid, name:S.name, isHost:!!S.isHost, ts:Date.now() });
+  if(!S.isHost && !S.state) requestJoin(); }
 function requestJoin(){ if(S.mq && S.mq.connected) S.mq.publish(ph(S.code)+"/a",
   { type:"join", pid:S.pid, name:S.name }); }
 function startClaim(){
   if(S.claimTimer) return;
   S.claimTimer = setInterval(function(){
     if(S.isHost || S.hostSeen) return;
-    if(Date.now() - S.enterAt > 16000) claimHost();
+    if(Date.now() - S.enterAt > 3500) claimHost();
   }, 500);
 }
 function claimHost(){
@@ -348,6 +349,8 @@ function claimHost(){
   R.scores = {}; R.scores[S.pid] = 0;
   S.mq.publish(ph(S.code)+"/host", { type:"host", pid:S.pid, name:S.name, enterAt:S.enterAt, ts:Date.now() }, true);
   broadcast();
+
+  if(S.pending){ Object.keys(S.pending).forEach(function(k){ if(!byPid(k)) R.players.push(S.pending[k]); }); S.pending = {}; }
 }
 function startHeal(){
   if(S.healTimer) return;
@@ -360,6 +363,11 @@ function startHeal(){
 }
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
+  // 房主还没确立时的 join 先收着（QoS0 会丢，不能指望发一次就到）
+  if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
+    S.pending = S.pending || {};
+    S.pending[msg.pid] = { pid:msg.pid, name:msg.name };
+  }
   if(topic === ph(S.code)+"/h" && msg.type === "hello"){
     if(msg.pid !== S.pid && msg.isHost){ S.hostSeen = true; S.hostPid = msg.pid; }
     return;
