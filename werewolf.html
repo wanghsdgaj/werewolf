@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+<!-- 选举：readyAt 之后 5 秒，收到他人 join 顺延 2 秒 -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -386,6 +387,9 @@ function onNetReady(){
   S.mq.subscribe(topicHello(S.code));
   S.mq.subscribe(topicAction(S.code));
   S.mq.subscribe(topicHost(S.code));
+  // 连接 + 订阅都完成了，这才是竞选计时的起点
+  S.readyAt = Date.now();
+  S.claimAfter = 0;
   beat();
   if(!S.isHost){
     requestJoin();
@@ -432,11 +436,12 @@ function startClaimWatch(){
   claimTimer = setInterval(()=>{
     if(S.isHost) return;
     if(hostSeen) return;
-    const waited = Date.now() - enterAt;
-    if(waited > 1200 && waited < 3500){
+    const waited = S.readyAt ? (Date.now() - S.readyAt) : 0;
+    if(waited > 1200 && waited < 2900){
       S.mq.publish(topicAction(S.code), {type:"whoishost", pid:S.pid});
     }
-    if(waited > 3500) claimHost();
+    if(S.readyAt && waited > 5000 &&
+       (!S.claimAfter || Date.now() >= S.claimAfter)) claimHost();
     if(S.hostPid && S.hostPid !== S.pid && waited > 20000 && !PEERS[S.hostPid]){
       dbg("host gone, reclaim by " + S.pid);
       claimHost();
@@ -466,6 +471,10 @@ function requestJoin(){
 
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
+  // 别人先到：把自封时间往后推 2 秒，避免两台同时自封
+  if(msg.pid && msg.pid !== S.pid && (msg.type === "join" || msg.type === "hello")){
+    S.claimAfter = Date.now() + 2000;
+  }
   // 房主还没确立时先把 join 收着，自封房主后补进名单
   if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
     S.pending = S.pending || {};
