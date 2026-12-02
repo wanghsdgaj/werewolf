@@ -553,6 +553,30 @@ function autoPilot(){
       try{ if(ROOM.phase === ph){ fn(); broadcast(); } }catch(e){}
     }, Math.max(300, ms));
   };
+  /* 夜间也要有兜底：有人接电话/锁屏时不能全房干等 */
+  if(ph === "night_wolf"){
+    ROOM.deadline = now + 35000;
+    later(35000, ()=>{
+      const nx = nextNightRole("wolf");
+      if(nx){ ROOM.phase = nx; ROOM.deadline = Date.now() + 30000; }
+      else { resolveNight(); ROOM.deadline = 0; }
+    });
+    return;
+  }
+  if(ph === "night_seer"){
+    ROOM.deadline = now + 30000;
+    later(30000, ()=>{
+      const nx = nextNightRole("seer");
+      if(nx){ ROOM.phase = nx; ROOM.deadline = Date.now() + 30000; }
+      else { resolveNight(); ROOM.deadline = 0; }
+    });
+    return;
+  }
+  if(ph === "night_witch"){
+    ROOM.deadline = now + 30000;
+    later(30000, ()=>{ resolveNight(); ROOM.deadline = 0; });
+    return;
+  }
   if(ph === "day_announce"){
     const wasVote = !!ROOM.afterVote;
     ROOM.deadline = now + 8000;
@@ -616,12 +640,13 @@ function startHeal(){
 function broadcast(){
   if(!S.isHost) return;
   ROOM.code = S.code;
+  // 先让自动推进把 deadline 设好，再发状态，否则客户端看不到倒计时
+  try{ autoPilot(); }catch(e){}
   ROOM.players.forEach(p=>{
     S.mq.publish(topicPlayer(S.code, p.pid), {type:"state", state:viewFor(p.pid)});
   });
   const me = viewFor(S.pid);
   S.state = me; S.joined = true;
-  autoPilot();
   render();
   autoPlayTick();
 }
@@ -818,7 +843,8 @@ function lobbyView(st, you){
         </span></div>`;
     });
     const tot = totalRoles(), w = CFG.wolf||0, good = tot - w;
-    const okTotal = tot === CFG.cap, okWolf = w >= 1 && w < good;
+    const fiveWolf = (CFG.cap <= 5 && w >= 2);
+    const okTotal = tot === CFG.cap, okWolf = w >= 1 && w < good && !fiveWolf;
     h += `<div class="${okTotal&&okWolf?'ok':'warn'}" style="margin-top:8px">
       身份合计 ${tot} / ${CFG.cap}${okTotal?"":"（对不上）"}　·　狼 ${w} / 好人 ${good}${okWolf?"":"（狼要 ≥1 且少于好人）"}</div>`;
     if(CFG.cap <= 5 && w >= 2){
