@@ -342,7 +342,7 @@ function startClaimWatch(){
   if(S.claimTimer) clearInterval(S.claimTimer);
   S.claimTimer=setInterval(()=>{
     if(S.isHost||S.hostSeen) return;
-    if(Date.now()-S.enterAt>5000) claimHost();
+    if(Date.now()-S.enterAt>15000) claimHost();
   },300);
 }
 function claimHost(){
@@ -351,7 +351,7 @@ function claimHost(){
   if(!R.players.some(p=>p.pid===S.pid)) R.players.unshift({pid:S.pid,name:S.name});
   R.code=S.code;
   try{ localStorage.setItem("mg_host_"+S.code,S.pid); }catch(e){}
-  S.mq.publish(ph(S.code)+"/host",{type:"host",pid:S.pid,name:S.name,ts:Date.now()},true);
+  S.mq.publish(ph(S.code)+"/host",{type:"host",pid:S.pid,name:S.name,enterAt:S.enterAt||Date.now(),ts:Date.now()},true);
   broadcast(); render();
 }
 function onMsg(topic,msg){
@@ -364,7 +364,16 @@ function onMsg(topic,msg){
   }
   if(topic===ph(S.code)+"/host"&&msg.type==="host"){
     S.hostSeen=true; S.hostPid=msg.pid;
-    if(msg.pid!==S.pid&&S.isHost){ S.isHost=false; R.players=[]; requestJoin(); render(); }
+    if(msg.pid!==S.pid&&S.isHost){
+      const mine = S.enterAt||0, theirs = msg.enterAt||0;
+      // 谁进得晚谁让位；同时进就比 pid，保证只有一个房主
+      const iYield = (mine > theirs) || (mine === theirs && S.pid > msg.pid);
+      if(iYield){
+        S.isHost=false; R.players=[];
+        try{ localStorage.removeItem("mg_host_"+S.code); }catch(e){}
+        requestJoin(); render();
+      }
+    }
     return;
   }
   if(S.isHost&&topic===ph(S.code)+"/a"){
@@ -384,7 +393,12 @@ function onMsg(topic,msg){
     return;
   }
   if(topic===ph(S.code)+"/p/"+S.pid){
-    if(msg.type==="state"){ S.state=msg.state; S.stateAt=Date.now(); S.screen=S.state.phase==="lobby"?"lobby":S.screen; render(); }
+    if(msg.type==="state"){
+      S.state=msg.state; S.stateAt=Date.now();
+      S.screen=S.state.phase==="lobby"?"lobby":S.screen;
+      if(S.state.phase==="lobby"){ S.myCall=null; }   // 回大厅清掉上一局的点名卡
+      render();
+    }
     if(msg.type==="call"){
       S.myCall={text:msg.text,all:!!msg.all,silent:!!msg.silent,
                 dur:msg.dur||0,buddy:!!msg.buddy};
@@ -420,8 +434,11 @@ function hostAction(pid,action,payload){
   }
   if(action==="end"){ hostEnd(); return null; }
   if(action==="again"){
-    R.phase="lobby"; R.players.forEach(p=>{}); 
-    R.ghost=null; R.caught={}; R.ghostCount={}; broadcast(); return null;
+    R.phase="lobby";
+    R.ghost=null; R.caught={}; R.ghostCount={}; R.total={}; R.hitCount={};
+    R.left=R.seconds; R.lastSync=0;
+    if(R.timer){ clearInterval(R.timer); R.timer=null; }
+    broadcast(); return null;
   }
   return "未知操作";
 }
