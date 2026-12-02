@@ -394,6 +394,7 @@ function onNetReady(){
   if(myHeartbeat) clearInterval(myHeartbeat);
   myHeartbeat = setInterval(beat, 2000);
   startClaimWatch();
+  startHeal();
 }
 
 function beat(){
@@ -527,7 +528,7 @@ function onMsg(topic, msg){
   // 玩家：接收自己的状态
   if(topic === topicPlayer(S.code, S.pid)){
     if(msg.type === "state"){
-      S.state = msg.state; S.joined = true;
+      S.state = msg.state; S.joined = true; S.lastStateAt = Date.now();
       if(msg.state.host){
         S.hostPid = msg.state.host;
         try{ localStorage.setItem("ww_host_"+S.code, msg.state.host); }catch(e){}
@@ -579,6 +580,37 @@ function autoPilot(){
   } else {
     ROOM.deadline = 0;
   }
+}
+
+
+/* ---------- 状态自愈：收不到房主广播就主动要一份 ---------- */
+let healTimer = null, healGameOver = false;
+function startHeal(){
+  if(healTimer) clearInterval(healTimer);
+  healTimer = setInterval(()=>{
+    try{
+      if(!S.mq || !S.code || !S.pid) return;
+      const now = Date.now();
+      const st = S.state;
+      // 房主自己不需要
+      if(S.isHost) return;
+      // 从没收到过状态，或者超过 8 秒没更新
+      if(!st || now - (S.lastStateAt||0) > 8000){
+        S.mq.publish(topicAction(S.code), {type:"sync", pid:S.pid});
+        return;
+      }
+      // 结算页拿不到身份（老版本或丢包），补请求一次
+      if(st.phase === "gameover"){
+        const missing = (st.players||[]).some(p=>!p.role);
+        if(missing && !healGameOver){
+          healGameOver = true;
+          S.mq.publish(topicAction(S.code), {type:"sync", pid:S.pid});
+        }
+      } else {
+        healGameOver = false;
+      }
+    }catch(e){}
+  }, 3000);
 }
 
 function broadcast(){
