@@ -71,9 +71,24 @@
   .rbBtns .btn{margin-top:0;}
   .rbImgHint{font-size:12px;color:var(--dim);text-align:center;margin:14px 0 8px;}
   .rbImg{width:100%;max-width:100%;height:auto;border-radius:12px;display:block;}
+
+  /* ---- 该你了 提醒 ---- */
+  #turnBar{position:fixed;left:0;right:0;bottom:0;min-height:64px;z-index:300;
+    display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:800;
+    color:#0b0f14;background:#f0b429;transform:translateY(110%);
+    transition:transform .22s cubic-bezier(.2,.8,.2,1);box-shadow:0 -8px 30px rgba(0,0,0,.45);
+    text-align:center;padding:0 16px calc(0px + env(safe-area-inset-bottom));}
+  #turnBar.on{transform:translateY(0);}
+  #turnSwitch{position:fixed;right:8px;top:calc(6px + env(safe-area-inset-top));z-index:320;
+    background:rgba(29,39,51,.94);border:1px solid var(--line);color:var(--txt);
+    border-radius:20px;padding:6px 10px;font-size:12px;cursor:pointer;}
+  #turnSwitch.off{color:#ff9b8a;border-color:#8e2a20;}
 </style>
 </head>
 <body>
+<div id="turnBar"></div>
+<button id="turnSwitch">🔔 提醒</button>
+
 <div id="view"></div>
 <div class="buzzbar" id="buzzbar"><button class="buzz" id="buzzbtn" onclick="doBuzz()" disabled>抢 答</button>
   <div class="hint" id="buzzhint">以房主手机收到的顺序为准</div></div>
@@ -1171,6 +1186,105 @@ if(/selftest=1/.test(location.search)){
     }
   }, 1500);
 }
+
+/* ============ 该你了 · 提醒 ============
+   提醒只在本机、只在本机该动时触发，不跨设备广播。
+   五台手机同时提醒不会互相干扰。
+   边沿触发：上次不需要 → 这次需要，才提醒；同一件事只提醒一次。 */
+const TURN_KEY = "turn_alert_v1";
+const TURN_MODES = ["all","silent","off"];
+let turnMode = "all";
+try{ const v = localStorage.getItem(TURN_KEY); if(TURN_MODES.indexOf(v)>=0) turnMode = v; }catch(e){}
+const TURN = { lastKey:null, shownKey:null, barTimer:null };
+let TURN_AC = null;
+function turnAudio(){
+  try{
+    const C = window.AudioContext || window.webkitAudioContext;
+    if(!C) return null;
+    if(!TURN_AC) TURN_AC = new C();
+    if(TURN_AC.state === "suspended") TURN_AC.resume().catch(function(){});
+    return TURN_AC;
+  }catch(e){ return null; }
+}
+document.addEventListener("pointerdown", function(){ turnAudio(); }, {once:true});
+function turnBeep(f, ms){
+  if(turnMode !== "all") return;
+  const c = turnAudio();
+  if(!c || c.state !== "running") return;
+  try{
+    const o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = f || 880;
+    g.gain.setValueAtTime(0.18, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + (ms||110)/1000);
+    o.connect(g); g.connect(c.destination);
+    o.start(); o.stop(c.currentTime + (ms||110)/1000);
+  }catch(e){}
+}
+let TURN_LOCK = null;
+function turnWake(){
+  try{
+    if(!navigator.wakeLock || !navigator.wakeLock.request || TURN_LOCK) return;
+    navigator.wakeLock.request("screen").then(function(w){ TURN_LOCK = w; }).catch(function(){});
+  }catch(e){}
+}
+
+function needMe(st){
+  if(!st || !st.you) return null;
+  if(st.phase === "question") return { key:"quiz-buzz", text:"可以抢答！", color:"#f0b429" };
+  if(st.phase === "buzzed" && st.buzzed === st.you.pid)
+    return { key:"quiz-answer-" + (st.qi||0), text:"快答，5 秒", color:"#e8622c" };
+  return null;
+}
+function turnFire(need){
+  if(turnMode !== "off"){
+    try{ if(navigator.vibrate) navigator.vibrate([60,40,60]); }catch(e){}
+  }
+  const bar = document.getElementById("turnBar");
+  if(bar){
+    bar.textContent = need.text;
+    bar.style.background = need.color || "#f0b429";
+    bar.classList.add("on");
+    clearTimeout(TURN.barTimer);
+    TURN.barTimer = setTimeout(turnHide, 1200);
+  }
+  turnWake();
+  turnBeep(880, 110);
+}
+function turnHide(){
+  clearTimeout(TURN.barTimer);
+  const bar = document.getElementById("turnBar");
+  if(bar) bar.classList.remove("on");
+}
+function turnTick(st){
+  const need = needMe(st);
+  const key = need ? need.key : null;
+  const rising = !!key && key !== TURN.lastKey;
+  TURN.lastKey = key;
+  if(!rising) return;
+  if(key === TURN.shownKey) return;
+  TURN.shownKey = key;
+  turnFire(need);
+}
+function turnLabel(){
+  return turnMode === "all" ? "🔔 提醒" : turnMode === "silent" ? "🔕 仅振动" : "🔇 已关";
+}
+function turnInitSwitch(){
+  const b = document.getElementById("turnSwitch");
+  if(!b) return;
+  b.textContent = turnLabel();
+  b.className = turnMode === "off" ? "off" : "";
+  b.onclick = function(e){
+    e.stopPropagation();
+    const i = TURN_MODES.indexOf(turnMode);
+    turnMode = TURN_MODES[(i+1) % TURN_MODES.length];
+    try{ localStorage.setItem(TURN_KEY, turnMode); }catch(e2){}
+    b.textContent = turnLabel();
+    b.className = turnMode === "off" ? "off" : "";
+    if(turnMode !== "off") turnBeep(760, 80);
+  };
+}
+
+turnInitSwitch();
 </script>
 </body>
 </html>
