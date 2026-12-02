@@ -1,5 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+<!-- 选举：readyAt 之后 5 秒，收到他人 join 顺延 2 秒 -->
+
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -1063,6 +1065,10 @@ function viewFor(pid){
       dropped: R.droppedName || null, observer: !!R.observerOn
     },
     votesCount: Object.keys(SECRET.votes).length, myVote: SECRET.votes[pid] || null,
+    votedNames: R.players.filter(function(p){ return !!SECRET.votes[p.pid]; })
+      .map(function(p){ return p.name; }),
+    notVotedNames: R.players.filter(function(p){ return !SECRET.votes[p.pid]; })
+      .map(function(p){ return p.name; }),
     noHostMode: !!R.noHostMode,
     readyCount: Object.keys(R.ready || {}).length,
     myReady: !!(R.ready && R.ready[pid]),
@@ -1176,6 +1182,9 @@ function onReady(){
   S.mq.subscribe(ph(S.code)+"/host");
   S.mq.subscribe(ph(S.code)+"/a");
   beat(); if(S.hb) clearInterval(S.hb); S.hb = setInterval(beat, 2000);
+  // 连接 + 订阅都完成了，这才是竞选计时的起点
+  S.readyAt = Date.now();
+  S.claimAfter = 0;
   startClaim(); startHeal(); requestJoin();
   requestWakeLock();
 }
@@ -1188,7 +1197,8 @@ function startClaim(){
   if(S.claimTimer) return;
   S.claimTimer = setInterval(function(){
     if(S.isHost || S.hostSeen) return;
-    if(Date.now() - S.enterAt > 3500) claimHost();
+    if(S.readyAt && Date.now() - S.readyAt > 5000 &&
+       (!S.claimAfter || Date.now() >= S.claimAfter)) claimHost();
   }, 500);
 }
 function claimHost(){
@@ -1224,6 +1234,10 @@ document.addEventListener("visibilitychange", function(){
 });
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
+  // 别人先到：把自封时间往后推 2 秒，避免两台同时自封
+  if(msg.pid && msg.pid !== S.pid && (msg.type === "join" || msg.type === "hello")){
+    S.claimAfter = Date.now() + 2000;
+  }
   // 房主还没确立时的 join 先收着（QoS0 会丢，不能指望发一次就到）
   if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
     S.pending = S.pending || {};
@@ -1270,7 +1284,12 @@ function onMsg(topic, msg){
 }
 function act(a, p){
   S.err = "";
-  if(a === "vote" && p && p.target){ S.myVoteTarget = p.target; S.myVoteAt = Date.now(); }
+  if(a === "vote" && p && p.target){
+    S.myVoteTarget = p.target;      // 我投给了谁
+    S.myVoteAt = Date.now();        // 什么时候投的
+    S.voteTries = 0;                // 已重发次数
+    S.voteFailed = false;           // 这一票是否确认放弃
+  }
   if(S.isHost){ const e = hostAction(S.pid, a, p||{}); if(e){ S.err = e; render(); } return; }
   if(S.mq) S.mq.publish(ph(S.code)+"/a", { type:"action", pid:S.pid, action:a, payload:p||{} });
 }
@@ -1663,11 +1682,18 @@ function viewVote(st, cp){
   h += "<div class=\"card\"><div class=\"big\">" +
     (st.tieRound === 1 ? "加时（只能投平票的人）" : "投出你认为的凶手") + "</div>" +
     "<div class=\"hint\">已投 " + st.votesCount + " / " + st.players.length +
-      (st.players.length - st.votesCount > 0 ? " · 还差 " + (st.players.length - st.votesCount) + " 人" : " · 马上揭晓") + "</div>";
+      ((st.notVotedNames && st.notVotedNames.length)
+        ? (" · 还差 " + esc(st.notVotedNames.join("、")))
+        : " · 马上揭晓") + "</div>" +
+    (st.myVote ? "<div class=\"hint\">你的票已经送到了</div>"
+      : (S.myVoteTarget && !S.voteFailed ? "<div class=\"hint\">正在送达，别急…</div>" : "")) +
+    (S.voteFailed ? ("<div class=\"warn\">这张票没送出去，" +
+      "<a href=\"javascript:retryVote()\" style=\"color:var(--gold);text-decoration:underline\">点一下重投</a></div>") : "");
   st.players.forEach(function(p){
     const self = st.you && p.pid === st.you.pid;
     const banned = st.tieRound === 1 && st.tie && st.tie.indexOf(p.pid) < 0;
-    h += "<button class=\"btn ghost small\" " + ((self||st.myVote||banned)?"disabled":"") +
+    const minePending = (st.myVote === p.pid) || (S.myVoteTarget === p.pid && !st.myVote);
+    h += "<button class=\"btn ghost small\" " + ((self||banned||minePending)?"disabled":"") +
       " onclick=\"act('vote',{target:'" + p.pid + "'})\">" + esc(p.name) + (self?"（自己）":"") +
       (st.myVote === p.pid ? " ✓" : "") + "</button>";
   });
@@ -1685,7 +1711,9 @@ function viewReveal(st, cp){
     h += "<div class=\"p\"><span style=\"flex:1\">" + esc(p.name) + "</span><span>" +
       ((res.tally && res.tally[p.pid]) || 0) + " 票</span></div>";
   });
-  if(res.notVoted && res.notVoted.length) h += "<div class=\"hint\">未投：" + esc(res.notVoted.join("、")) + "</div>";
+  if(res.notVoted && res.notVoted.length)
+    h += "<div class=\"warn\">有 " + res.notVoted.length + " 人没投上：" +
+      esc(res.notVoted.join("、")) + "</div>";
   if(res.noOne) h += "<div class=\"hint\">两次平票，没有指认成功</div>";
   let verdict = "";
   if(res && res.tops && res.tops.length){
@@ -1728,6 +1756,16 @@ function viewReveal(st, cp){
   return h;
 }
 
+function retryVote(){
+  if(!S.myVoteTarget) return;
+  S.voteTries = 0;
+  S.voteFailed = false;
+  S.myVoteAt = Date.now();
+  if(S.mq) S.mq.publish(ph(S.code)+"/a",
+    { type:"action", pid:S.pid, action:"vote", payload:{ target:S.myVoteTarget } });
+  render();
+}
+
 function pageMove(d){ S.page = Math.max(0, S.page + d); render(); }
 
 /* ===== 启动 ===== */
@@ -1762,13 +1800,23 @@ function joinRoom(){
 /* 每秒本地 tick：自己算阶段、自己翻线索 */
 setInterval(function(){
   if(S.screen !== "game") return;
-  // 投票没进房主的票箱就补发（QoS0 会丢）
-  if(S.myVoteTarget && S.state && S.state.phase !== "reveal" && S.state.myVote !== S.myVoteTarget){
-    if(Date.now() - S.myVoteAt < 9000 && Date.now() - (S.lastVoteResend||0) > 2000){
-      S.lastVoteResend = Date.now();
-      act("vote", { target: S.myVoteTarget });
+  // 投票没进房主的票箱就补发（QoS0 会丢），每 2 秒一次，最多 3 次
+  if(S.myVoteTarget && S.state && S.state.phase === "vote" &&
+     !S.state.myVote && !S.voteFailed){
+    if(Date.now() - S.myVoteAt > 2000){
+      if((S.voteTries || 0) < 3){
+        S.voteTries = (S.voteTries || 0) + 1;
+        S.myVoteAt = Date.now();
+        if(S.mq) S.mq.publish(ph(S.code)+"/a",
+          { type:"action", pid:S.pid, action:"vote", payload:{ target:S.myVoteTarget } });
+        render();
+      } else {
+        S.voteFailed = true;
+        render();
+      }
     }
   }
+ }
   render();
   typewriter();
 }, 1000);
