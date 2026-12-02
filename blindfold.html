@@ -459,6 +459,7 @@ function joinRoom(){
   if(!name) return showErr("填个名字");
   S.code=code; S.name=name;
   S.pid="p"+Math.random().toString(36).slice(2,9);
+  S.enterAt=Date.now();
   S.screen="lobby";
   if(!S.mq) connectNet(); else onReady();
   render();
@@ -474,7 +475,27 @@ function render(){
   const v=el("view");
   if(S.screen==="join"){ v.innerHTML=viewJoin(); return; }
   const st=S.state;
-  if(!st){ v.innerHTML=`<h1>正在进入…</h1><div class="sub">房间码 ${esc(S.code)}</div>`; return; }
+  if(!st){
+    const waited = Math.floor((Date.now() - (S.enterAt||Date.now()))/1000);
+    let h = `<h1>正在进入…</h1><div class="sub">房间码 ${esc(S.code)}${waited>7?"":""}</div>`;
+    if(waited > 7){
+      h += `<div class="card"><div class="big" style="color:var(--gold)">已经等了 ${waited} 秒</div>
+        <div style="font-size:13.5px;line-height:1.9;color:var(--dim)">
+          可能的原因：<br>
+          1. 房间码和别人不一样（大小写、空格都算）<br>
+          2. 房主还没进，或者已经退出了<br>
+          3. 手机网络被限速，换 4G/5G 再试一次<br><br>
+          程序每 2 秒会自动重试，也可以手动点下面重进。
+        </div>
+        <button class="btn ghost small" onclick="location.reload()">重新进入</button></div>`;
+    }
+    v.innerHTML = h;
+    // 加速重试
+    if(waited > 4 && S.mq && S.mq.connected){
+      try{ S.mq.publish(ph(S.code)+"/a", {type:"join", pid:S.pid, name:S.name}); }catch(e){}
+    }
+    return;
+  }
   let h=`<div class="kicker"><span class="dot ${S.net==='ok'?'on':''}"></span>${esc(st.code)} · ${
     st.phase==="lobby"?"等待开始":st.phase==="run"?"进行中":"结束"}</div>`;
 
@@ -600,7 +621,7 @@ function viewOver(st){
 
 /* 客户端每秒重绘一次，让倒计时和点名卡片能自己走 */
 setInterval(function(){
-  if(!S.state) return;
+  if(!S.state){ if(S.screen==="lobby") render(); return; }
   const el2 = document.getElementById("mgclock");
   if(el2 && S.stateAt){
     const passed = Math.floor((Date.now() - S.stateAt)/1000);
