@@ -1,5 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+<!-- 选举：readyAt 之后 5 秒，收到他人 join 顺延 2 秒 -->
+
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -321,6 +323,9 @@ function onReady(){
   beat();
   if(S.heartbeat) clearInterval(S.heartbeat);
   S.heartbeat=setInterval(beat,2000);
+  // 连接 + 订阅都完成了，这才是竞选计时的起点
+  S.readyAt = Date.now();
+  S.claimAfter = 0;
   startClaimWatch();
 }
 function beat(){
@@ -342,7 +347,8 @@ function startClaimWatch(){
   if(S.claimTimer) clearInterval(S.claimTimer);
   S.claimTimer=setInterval(()=>{
     if(S.isHost||S.hostSeen) return;
-    if(Date.now()-S.enterAt>3500) claimHost();
+    if(S.readyAt && Date.now() - S.readyAt > 5000 &&
+       (!S.claimAfter || Date.now() >= S.claimAfter)) claimHost();
   },300);
 }
 function claimHost(){
@@ -354,10 +360,14 @@ function claimHost(){
   S.mq.publish(ph(S.code)+"/host",{type:"host",pid:S.pid,name:S.name,enterAt:S.enterAt||Date.now(),ts:Date.now()},true);
   broadcast(); render();
 
-  if(S.pending){ Object.keys(S.pending).forEach(function(k){ if(!byPid(k)) R.players.push(S.pending[k]); }); S.pending = {}; }
+  if(S.pending){ Object.keys(S.pending).forEach(function(k){ if(!pByPid(k) && R.players.length < 9) R.players.push(S.pending[k]); }); S.pending = {}; }
 }
 function onMsg(topic,msg){
   if(!msg||!msg.type) return;
+  // 别人先到：把自封时间往后推 2 秒，避免两台同时自封
+  if(msg.pid && msg.pid!==S.pid && (msg.type==="join" || msg.type==="hello")){
+    S.claimAfter = Date.now() + 2000;
+  }
   if(!S.isHost && msg.type==="join" && msg.pid && msg.pid!==S.pid){
     S.pending = S.pending || {};
     S.pending[msg.pid] = { pid:msg.pid, name:msg.name };
