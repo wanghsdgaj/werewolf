@@ -718,6 +718,7 @@ function hostTick(){
 function phaseAt(n){
   let cur = null;
   R.timeline.forEach(function(s){ if(n >= s.startsAt && n < s.endsAt) cur = s; });
+  if(!cur){ R.timeline.forEach(function(s){ if(n >= s.startsAt) cur = s; }); }
   return cur;
 }
 function startGame(){
@@ -787,8 +788,17 @@ function hostAction(pid, action, payload){
     return null;
   }
   if(action === "skip"){
-    const st = phaseAt(now());
-    if(st){ st.endsAt = now() + 500; hostTick(); }
+    const n0 = now();
+    const cur = phaseAt(n0);
+    if(cur){
+      const delta = Math.max(0, cur.endsAt - (n0 + 300));
+      let seen = false;
+      R.timeline.forEach(function(s){
+        if(s === cur){ seen = true; s.endsAt = n0 + 300; return; }
+        if(seen){ s.startsAt -= delta; s.endsAt -= delta; }
+      });
+      hostTick();
+    }
     return null;
   }
   if(action === "pause"){
@@ -869,14 +879,15 @@ function onReady(){
   requestWakeLock();
 }
 function beat(){ if(S.mq && S.code) S.mq.publish(ph(S.code)+"/h",
-  { type:"hello", pid:S.pid, name:S.name, isHost:!!S.isHost, ts:Date.now() }); }
+  { type:"hello", pid:S.pid, name:S.name, isHost:!!S.isHost, ts:Date.now() });
+  if(!S.isHost && !S.state) requestJoin(); }
 function requestJoin(){ if(S.mq && S.mq.connected) S.mq.publish(ph(S.code)+"/a",
   { type:"join", pid:S.pid, name:S.name }); }
 function startClaim(){
   if(S.claimTimer) return;
   S.claimTimer = setInterval(function(){
     if(S.isHost || S.hostSeen) return;
-    if(Date.now() - S.enterAt > 16000) claimHost();
+    if(Date.now() - S.enterAt > 3500) claimHost();
   }, 500);
 }
 function claimHost(){
@@ -885,6 +896,8 @@ function claimHost(){
   R.players = [{ pid:S.pid, name:S.name }];
   S.mq.publish(ph(S.code)+"/host", { type:"host", pid:S.pid, name:S.name, enterAt:S.enterAt, ts:Date.now() }, true);
   broadcast();
+
+  if(S.pending){ Object.keys(S.pending).forEach(function(k){ if(!byPid(k)) R.players.push(S.pending[k]); }); S.pending = {}; }
 }
 function startHeal(){
   if(S.healTimer) return;
@@ -910,6 +923,11 @@ document.addEventListener("visibilitychange", function(){
 });
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
+  // 房主还没确立时的 join 先收着（QoS0 会丢，不能指望发一次就到）
+  if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
+    S.pending = S.pending || {};
+    S.pending[msg.pid] = { pid:msg.pid, name:msg.name };
+  }
   if(topic === ph(S.code)+"/h" && msg.type === "hello"){
     if(msg.pid !== S.pid && msg.isHost){ S.hostSeen = true; S.hostPid = msg.pid; }
     return;
@@ -949,6 +967,7 @@ function onMsg(topic, msg){
 }
 function act(a, p){
   S.err = "";
+  if(a === "vote" && p && p.target){ S.myVoteTarget = p.target; S.myVoteAt = Date.now(); }
   if(S.isHost){ const e = hostAction(S.pid, a, p||{}); if(e){ S.err = e; render(); } return; }
   if(S.mq) S.mq.publish(ph(S.code)+"/a", { type:"action", pid:S.pid, action:a, payload:p||{} });
 }
@@ -1016,7 +1035,7 @@ function render(){
   if(S.err) h += "<div class=\"warn\">" + esc(S.err) + "</div>";
 
   // 只在内容签名变化时才重绘，避免每秒闪
-  const sig = phase + "|" + cp.left + "|" + JSON.stringify(st.myRole ? st.myRole.name : "") +
+  const sig = phase + "|" + JSON.stringify(st.myRole ? st.myRole.name : "") +
     "|" + (st.votesCount||0) + "|" + (st.myVote||"") + "|" + S.err + "|" + (st.paused?1:0) +
     "|" + (phase==="clue1"||phase==="clue2" ? (cp.stage ? cp.stage.items.filter(function(it){
       return localNow(st) >= it.at; }).length : 0) : 0);
@@ -1052,11 +1071,14 @@ function narrBox(st, key){
   if(!st.narration) return "";
   const t = st.narration[key] || (key==="open" ? st.script.brief : "");
   if(!t) return "";
-  return "<div class=\"narr\" data-narr=\"1\"><div class=\"lb\">旁白</div><span class=\"tw\">" + esc(t) + "</span></div>";
+  return "<div class=\"narr\" data-narr=\"1\"><div class=\"lb\">旁白</div><span class=\"tw\" data-k=\"" + key + "\">" + esc(t) + "</span></div>";
 }
 /* 打字机：只对新出现的旁白跑一次 */
+const TYPED = {};
 function typewriter(){
   document.querySelectorAll(".narr .tw").forEach(function(sp){
+    const key = sp.getAttribute("data-k") || sp.textContent.slice(0, 12);
+    if(TYPED[key]) return;          // 这段旁白已经打完，别再重打
     if(sp.dataset.done) return;
     sp.dataset.done = "1";
     const full = sp.textContent;
@@ -1064,7 +1086,7 @@ function typewriter(){
     sp.textContent = "";
     let i = 0;
     const timer = setInterval(function(){
-      if(i >= full.length){ clearInterval(timer); return; }
+      if(i >= full.length){ clearInterval(timer); TYPED[key] = 1; return; }
       sp.textContent = full.slice(0, ++i);
     }, 30);
   });
@@ -1191,7 +1213,8 @@ function viewVote(st, cp){
   h += "<div class=\"card\">" + narrBox(st, "vote") + "</div>";
   h += "<div class=\"card\"><div class=\"big\">" +
     (st.tieRound === 1 ? "加时（只能投平票的人）" : "投出你认为的凶手") + "</div>" +
-    "<div class=\"hint\">已投 " + st.votesCount + " / " + st.players.length + " · 全投完立刻揭晓</div>";
+    "<div class=\"hint\">已投 " + st.votesCount + " / " + st.players.length +
+      (st.players.length - st.votesCount > 0 ? " · 还差 " + (st.players.length - st.votesCount) + " 人" : " · 马上揭晓") + "</div>";
   st.players.forEach(function(p){
     const self = st.you && p.pid === st.you.pid;
     const banned = st.tieRound === 1 && st.tie && st.tie.indexOf(p.pid) < 0;
@@ -1215,6 +1238,19 @@ function viewReveal(st, cp){
   });
   if(res.notVoted && res.notVoted.length) h += "<div class=\"hint\">未投：" + esc(res.notVoted.join("、")) + "</div>";
   if(res.noOne) h += "<div class=\"hint\">两次平票，没有指认成功</div>";
+  let verdict = "";
+  if(res && res.tops && res.tops.length){
+    const topP = st.players.filter(function(p){ return p.pid === res.tops[0]; })[0];
+    const topName = topP ? topP.name : "？";
+    verdict = (topName === t.killer)
+      ? ("你们指认正确：" + topName)
+      : ("你们指认错误：最多票的是 " + topName + "，真凶是 " + t.killer);
+  } else {
+    verdict = "这一轮没有人投票";
+  }
+  h += "<div class=\"big\" style=\"color:" + ((res && res.tops && res.tops.length &&
+        (st.players.filter(function(p){ return p.pid === res.tops[0]; })[0] || {}).name === t.killer)
+        ? "var(--ok)" : "var(--red)") + "\">" + esc(verdict) + "</div>";
   h += "</div>";
   h += "<div class=\"card\"><div class=\"kicker\">" + esc(t.label) + "</div>" +
     "<div class=\"huge\">" + esc(t.killer) + "</div></div>";
@@ -1270,6 +1306,13 @@ function joinRoom(){
 /* 每秒本地 tick：自己算阶段、自己翻线索 */
 setInterval(function(){
   if(S.screen !== "game") return;
+  // 投票没进房主的票箱就补发（QoS0 会丢）
+  if(S.myVoteTarget && S.state && S.state.phase !== "reveal" && S.state.myVote !== S.myVoteTarget){
+    if(Date.now() - S.myVoteAt < 9000 && Date.now() - (S.lastVoteResend||0) > 2000){
+      S.lastVoteResend = Date.now();
+      act("vote", { target: S.myVoteTarget });
+    }
+  }
   render();
   typewriter();
 }, 1000);
