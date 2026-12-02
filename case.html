@@ -549,6 +549,37 @@ const NARRATION = {
   }
 };
 
+
+/* ============================================================
+   【安全说明 · 必读】
+   1. 房主即服务器，房主有权限看到全部数据，这是架构决定的。
+   2. 本页做的是降低误看概率，不是防作弊。要真正防，得把逻辑搬到后端。
+   ------------------------------------------------------------
+   SECRET 是模块私有闭包：真相（truth）、每人的 secret / goal、以及票箱，
+   都在这里，并从剧本对象上 delete 掉。控制台敲 R 或 SCRIPT_LIB 都看不到。
+   只有 reveal 阶段才把 truth 取出来放进下发的状态。
+   ============================================================ */
+const SECRET = (function(){
+  const truthMap = {}, secretMap = {}, goalMap = {};
+  SCRIPT_LIB.forEach(function(sc){
+    truthMap[sc.id] = sc.truth || null;
+    secretMap[sc.id] = {}; goalMap[sc.id] = {};
+    (sc.roles || []).forEach(function(r){
+      secretMap[sc.id][r.name] = r.secret;
+      goalMap[sc.id][r.name] = r.goal;
+      delete r.secret;
+      delete r.goal;
+    });
+    delete sc.truth;
+  });
+  return {
+    votes: {},
+    truthFor: function(sc){ return (sc && truthMap[sc.id]) || null; },
+    secretOf: function(sc, n){ return (sc && secretMap[sc.id]) ? secretMap[sc.id][n] : ""; },
+    goalOf:   function(sc, n){ return (sc && goalMap[sc.id])   ? goalMap[sc.id][n]   : ""; }
+  };
+})();
+
 /* ===== MQTT ===== */
 const BROKERS = ["wss://broker.hivemq.com:8884/mqtt","wss://broker.emqx.io:8084/mqtt","wss://test.mosquitto.org:8081/mqtt"];
 const PREFIX = "ww10/";
@@ -660,7 +691,7 @@ document.addEventListener("click", unlockAudio, {once:true});
 
 /* ===== 房主：时间轴 ===== */
 const R = { code:null, phase:"lobby", players:[], script:null, filter:"全部",
-  assigned:{}, timeline:[], votes:{}, tie:null, tieRound:0, startedAt:0, t:null,
+  assigned:{}, noHostMode:false, timeline:[], votes:{}, tie:null, tieRound:0, startedAt:0, t:null,
   readout:null, voteResult:null, paused:false, pausedAt:0, pausedTotal:0, ahead:0 };
 
 function byPid(pid){ return R.players.filter(function(p){ return p.pid===pid; })[0]; }
@@ -751,7 +782,7 @@ function hostTick(){
   }
   // 投票阶段：全投完提前进真相
   if(R.phase === "vote"){
-    const votes = Object.keys(R.votes).length;
+    const votes = Object.keys(SECRET.votes).length;
     if(votes >= R.players.length){
       finishVote(true);
       return;
@@ -770,7 +801,7 @@ function startGame(){
   if(R.players.length !== R.script.players)
     return "这个本要 " + R.script.players + " 人，现在 " + R.players.length + " 人";
   assignRoles();
-  R.votes = {}; R.tie = null; R.tieRound = 0; R.voteResult = null; R.readout = null;
+  SECRET.votes = {}; R.tie = null; R.tieRound = 0; R.voteResult = null; R.readout = null;
   R.ready = {};
   R.paused = false; R.pausedTotal = 0; R.ahead = 0;
   buildTimeline();
@@ -780,25 +811,40 @@ function startGame(){
   return null;
 }
 function assignRoles(){
-  const killerName = R.script.truth.killer;
+  const killerName = (SECRET.truthFor(R.script) || {}).killer;
   const roles = R.script.roles.slice();
   let kIdx = -1;
   roles.forEach(function(r,i){ if(r.name === killerName) kIdx = i; });
+  const killerRole = roles[kIdx] || roles[0];
   const rest = roles.filter(function(r,i){ return i !== kIdx; });
   for(let i=rest.length-1;i>0;i--){ const j=rnd(i+1); const tt=rest[i]; rest[i]=rest[j]; rest[j]=tt; }
+
   R.assigned = {};
-  R.assigned[R.players[0].pid] = roles[kIdx] ? roles[kIdx].id : rest.pop().id;
-  R.players.slice(1).forEach(function(p, i){ R.assigned[p.pid] = (rest[i] || rest[rest.length-1]).id; });
+  if(R.noHostMode){
+    // 无主持模式：凶手随机给任意玩家，房主只当计时器
+    const order = R.players.slice();
+    for(let i=order.length-1;i>0;i--){ const j=rnd(i+1); const tt=order[i]; order[i]=order[j]; order[j]=tt; }
+    R.assigned[order[0].pid] = killerRole.id;
+    order.slice(1).forEach(function(p, i){
+      R.assigned[p.pid] = (rest[i] || rest[rest.length-1]).id;
+    });
+  } else {
+    // 默认：凶手固定给房主（规则允许他知道自己是凶手）
+    R.assigned[R.players[0].pid] = killerRole.id;
+    R.players.slice(1).forEach(function(p, i){
+      R.assigned[p.pid] = (rest[i] || rest[rest.length-1]).id;
+    });
+  }
 }
 function finishVote(early){
   const tally = {};
-  Object.keys(R.votes).forEach(function(k){ const v=R.votes[k]; if(v){ tally[v]=(tally[v]||0)+1; } });
+  Object.keys(SECRET.votes).forEach(function(k){ const v=SECRET.votes[k]; if(v){ tally[v]=(tally[v]||0)+1; } });
   const ent = Object.keys(tally).map(function(k){ return [k, tally[k]]; }).sort(function(a,b){ return b[1]-a[1]; });
   const top = ent.length ? ent[0][1] : 0;
   const tops = ent.filter(function(e){ return e[1]===top; }).map(function(e){ return e[0]; });
   const tieNow = tops.length > 1;
   if(tieNow && R.tieRound === 0){
-    R.tie = tops; R.tieRound = 1; R.votes = {};
+    R.tie = tops; R.tieRound = 1; SECRET.votes = {};
     // 加时：把 vote 阶段延长 60 秒
     const st = phaseAt(now());
     if(st) st.endsAt = now() + 60000;
@@ -810,7 +856,7 @@ function finishVote(early){
   const n = now();
   R.timeline.forEach(function(s){ if(s.phase === "reveal"){ s.startsAt = n; s.endsAt = n + 600000; } });
   R.voteResult = { tally:tally, tops:tops, tie:tieNow, noOne: tieNow && R.tieRound >= 1,
-    notVoted: R.players.filter(function(p){ return !R.votes[p.pid]; }).map(function(p){ return p.name; }) };
+    notVoted: R.players.filter(function(p){ return !SECRET.votes[p.pid]; }).map(function(p){ return p.name; }) };
   broadcast();
 }
 function hostAction(pid, action, payload){
@@ -827,9 +873,14 @@ function hostAction(pid, action, payload){
     if(!st || st.phase !== "vote") return "现在不是投票阶段";
     if(payload.target === pid) return "不能投自己";
     if(R.tie && R.tieRound === 1 && R.tie.indexOf(payload.target) < 0) return "加时只能投平票的人";
-    R.votes[pid] = payload.target;
+    SECRET.votes[pid] = payload.target;
     broadcast();
-    if(Object.keys(R.votes).length >= R.players.length) setTimeout(function(){ finishVote(true); }, 400);
+    if(Object.keys(SECRET.votes).length >= R.players.length) setTimeout(function(){ finishVote(true); }, 400);
+    return null;
+  }
+  if(action === "toggleNoHost"){
+    if(R.phase !== "lobby") return "开局后不能改模式";
+    R.noHostMode = !R.noHostMode;
     return null;
   }
   if(action === "readReady"){
@@ -874,7 +925,7 @@ function hostAction(pid, action, payload){
     broadcast(); return null;
   }
   if(action === "again"){
-    R.phase = "lobby"; R.script = null; R.assigned = {}; R.votes = {};
+    R.phase = "lobby"; R.script = null; R.assigned = {}; SECRET.votes = {};
     R.timeline = []; if(R.t) { clearInterval(R.t); R.t = null; }
     broadcast(); return null;
   }
@@ -894,21 +945,23 @@ function viewFor(pid){
       isHost:(R.players[0] && R.players[0].pid===pid) } : null,
     clues1: R.script ? R.script.clues1 : [], clues2: R.script ? R.script.clues2 : [],
     myRole: role ? { name:role.name, tag:role.tag, outfit:role.outfit,
-      segs:role.segs, secret:role.secret, goal:role.goal } : null,
-    votesCount: Object.keys(R.votes).length, myVote: R.votes[pid] || null,
+      segs:role.segs, secret:SECRET.secretOf(R.script, role.name), goal:SECRET.goalOf(R.script, role.name) } : null,
+    votesCount: Object.keys(SECRET.votes).length, myVote: SECRET.votes[pid] || null,
+    noHostMode: !!R.noHostMode,
     readyCount: Object.keys(R.ready || {}).length,
     myReady: !!(R.ready && R.ready[pid]),
     totalPlayers: R.players.length,
     tie: R.tie, tieRound: R.tieRound
   };
   if(R.phase === "reveal" && R.script){
-    base.truth = { killer:R.script.truth.killer,
-      label:R.script.truth.verdictLabel || "凶手",
-      timeline:R.script.truth.timeline, explain:R.script.truth.explain,
-      redHerrings:R.script.truth.redHerrings, result:R.voteResult,
+    const T = SECRET.truthFor(R.script) || {};
+    base.truth = { killer:T.killer,
+      label:T.verdictLabel || "凶手",
+      timeline:T.timeline || [], explain:T.explain || [],
+      redHerrings:T.redHerrings || [], result:R.voteResult,
       secrets: R.script.roles.map(function(r){
         const p = R.players.filter(function(pp){ return R.assigned[pp.pid] === r.id; })[0];
-        return { name:r.name, player:p?p.name:"—", secret:r.secret };
+        return { name:r.name, player:p?p.name:"—", secret:SECRET.secretOf(R.script, r.name) };
       }) };
   }
   return base;
@@ -1188,6 +1241,12 @@ function viewLobby(st){
       "<div class=\"hint\">开始后全程自动，不用你点任何按钮</div></div>";
     return h;
   }
+  h += "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">模式</div>" +
+    "<button class=\"btn ghost small\" onclick=\"act('toggleNoHost')\">无主持模式：" +
+    (st.noHostMode ? "开" : "关") + "（凶手随机分）</button>" +
+    "<div class=\"hint\" style=\"text-align:left\">关：凶手固定给房主，房主知道自己是凶手（规则允许）。<br>" +
+    "开：凶手随机给任意玩家，房主只当计时器。<br>" +
+    "两种模式下房主技术上都能看到答案，请自觉别偷看。</div></div>";
   h += "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">分类</div><div class=\"chips\">";
   CATS.forEach(function(c){ h += "<div class=\"chip " + (st.filter===c?"on":"") + "\" onclick=\"act('filter',{cat:'" + c + "'})\">" + c + "</div>"; });
   h += "</div>";
@@ -1244,7 +1303,19 @@ function viewRead(st, cp){
   const myReady = !!st.myReady;
   const left = cp.left;
 
-  let h = "<div class=\"timerwrap\"><span class=\"timer\">" + left + " 秒</span></div>";
+  let h = "";
+  if(st.you && st.you.isHost && !st.noHostMode){
+    h += "<div class=\"card\" style=\"border-color:#8e2a20\">" +
+      "<div class=\"kicker\" style=\"color:#ff9b8a\">你是本案凶手</div>" +
+      "<div class=\"seg\" style=\"font-size:15px\">你可以带节奏，但别说漏。<br>" +
+      "别人问起时间线，先反问一句「你那时候在哪」，把水搅起来。</div></div>";
+  } else if(st.you && st.you.isHost && st.noHostMode){
+    h += "<div class=\"card\"><div class=\"hint\">无主持模式：凶手在随机玩家手里。<br>" +
+      "房主也能看到答案，请自觉别偷看。</div></div>";
+  } else {
+    h += "<div class=\"card\"><div class=\"hint\">房主也在演，别信他。</div></div>";
+  }
+  h += "<div class=\"timerwrap\"><span class=\"timer\">" + left + " 秒</span></div>";
   h += "<div class=\"readCard\" id=\"readCard\" ontouchstart=\"readTouch(event)\" ontouchend=\"readTouchEnd(event)\">";
   h += "<div class=\"kicker\">你的角色 · " + esc(r.tag) + "</div>";
   h += "<div class=\"seg\">";
@@ -1509,6 +1580,53 @@ if(/selftest=1/.test(location.search)){
     }catch(e){
       const d = document.createElement("div");
       d.id = "selftest-out"; d.textContent = "CRERR|" + e.message;
+      document.body.appendChild(d);
+    }
+  }, 500);
+}
+
+/* 自测：?selftest=1 检查真相/秘密/票型是否还在全局对象上 */
+if(/selftest=1/.test(location.search)){
+  setTimeout(function(){
+    const out = [];
+    try{
+      const dumpR = function(){ try{ return JSON.stringify(R); }catch(e){ return ""; } };
+      const dumpLib = function(){ try{ return JSON.stringify(SCRIPT_LIB); }catch(e){ return ""; } };
+
+      out.push("R有truth=" + /"truth"/.test(dumpR()));
+      out.push("R有苏晴=" + /苏晴/.test(dumpR()));
+      out.push("LIB有truth=" + /"truth"/.test(dumpLib()));
+      out.push("LIB有secret=" + /"secret"/.test(dumpLib()));
+
+      // 开局（伪造 5 人）
+      R.script = SCRIPT_LIB[0];
+      R.players = [1,2,3,4,5].map(function(i){ return { pid:"p"+i, name:"P"+i }; });
+      R.assigned = {}; SECRET.votes = {}; R.ready = {}; R.phase = "lobby";
+      const err = startGame();
+      out.push("start=" + (err || "ok"));
+      out.push("开局后R有truth=" + /"truth"/.test(dumpR()));
+      out.push("开局后R有苏晴=" + /苏晴/.test(dumpR()));
+
+      // 投票阶段：state 里不能有具体票型
+      R.phase = "vote";
+      SECRET.votes = { p1:"p2", p2:"p2" };
+      const stVote = viewFor("p1");
+      out.push("voteState有votes=" + ("votes" in stVote) + "/count=" + stVote.votesCount);
+      out.push("voteState含p2票=" + JSON.stringify(stVote).indexOf("\"p2\"") >= 0);
+
+      // reveal：真相要能正常出来
+      R.phase = "reveal";
+      const stRev = viewFor("p1");
+      out.push("revealKiller=" + (stRev.truth ? stRev.truth.killer : "无"));
+      out.push("revealSecrets=" + (stRev.truth && stRev.truth.secrets ? stRev.truth.secrets.length : 0));
+
+      const d = document.createElement("div");
+      d.id = "sec-out";
+      d.textContent = "SEC|" + out.join("|");
+      document.body.appendChild(d);
+    }catch(e){
+      const d = document.createElement("div");
+      d.id = "sec-out"; d.textContent = "SECERR|" + e.message;
       document.body.appendChild(d);
     }
   }, 500);
