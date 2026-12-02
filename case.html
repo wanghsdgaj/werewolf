@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:,">
+<title>一案三分钟</title>
+<style>
+  :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
+    --dim:#8b9bb0;--accent:#e8622c;--gold:#f0b429;--ok:#27ae60;--red:#c0392b;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#1b2735,#0d1117 65%);
+    color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    padding:12px 12px calc(26px + env(safe-area-inset-bottom));min-height:100vh;}
+  h1{font-size:19px;margin:4px 0 2px;text-align:center;letter-spacing:1px;}
+  .sub{text-align:center;color:var(--dim);font-size:12.5px;margin-bottom:12px;line-height:1.6;}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#666;margin-right:6px;}
+  .dot.on{background:var(--ok);} .dot.off{background:var(--red);}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;}
+  .btn{display:block;width:100%;min-height:48px;padding:13px;border-radius:12px;border:none;
+    background:var(--accent);color:#fff;font-size:16px;font-weight:600;margin-top:10px;}
+  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);}
+  .btn.small{min-height:40px;padding:9px;font-size:14px;}
+  .btn:disabled{opacity:.4;}
+  input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);
+    background:var(--card2);color:var(--txt);font-size:16px;outline:none;margin-top:8px;}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;}
+  .chip{padding:7px 12px;border-radius:20px;background:var(--card2);border:1px solid var(--line);
+    font-size:13px;color:var(--dim);}
+  .chip.on{background:#2a2415;border-color:var(--gold);color:var(--gold);}
+  .scard{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:9px;}
+  .scard.on{border-color:var(--accent);background:#251a15;}
+  .scard .t{font-size:16px;font-weight:700;}
+  .scard .m{font-size:12px;color:var(--dim);margin-top:4px;line-height:1.6;}
+  .scard .b{font-size:13.5px;color:var(--txt);margin-top:8px;line-height:1.7;}
+  .seg{font-size:16px;line-height:1.95;text-align:left;}
+  .pager{display:flex;justify-content:space-between;align-items:center;margin-top:12px;
+    font-size:12px;color:var(--dim);}
+  .big{text-align:center;font-size:17px;line-height:1.7;}
+  .huge{text-align:center;font-size:24px;font-weight:800;line-height:1.5;color:var(--gold);}
+  .timer{text-align:center;font-size:30px;font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums;}
+  .kicker{text-align:center;font-size:12px;color:var(--gold);letter-spacing:2px;margin-bottom:6px;}
+  .warn{color:#ffb4a2;font-size:13px;text-align:center;line-height:1.7;margin-top:8px;}
+  .hint{font-size:12px;color:var(--dim);text-align:center;line-height:1.7;margin-top:6px;}
+  .code{font-size:38px;font-weight:800;letter-spacing:8px;text-align:center;color:var(--gold);}
+  .clue{padding:10px 12px;border-radius:10px;background:var(--card2);margin-bottom:8px;
+    font-size:14px;line-height:1.75;border-left:3px solid var(--gold);}
+  .clue .by{display:block;font-size:11.5px;color:var(--dim);margin-top:5px;}
+  .row{display:flex;gap:8px;}
+  .row>*{flex:1;}
+  .plist .p{display:flex;padding:8px 2px;font-size:14px;border-bottom:1px dashed #26313d;}
+  .plist .p:last-child{border:none;}
+  .plist .p span:last-child{color:var(--dim);font-size:12px;}
+  .tl{font-size:14px;line-height:1.85;padding:8px 0;border-bottom:1px dashed #26313d;}
+  .tl:last-child{border:none;}
+  .rh{padding:9px 0;border-bottom:1px dashed #26313d;font-size:13.5px;line-height:1.7;}
+  .rh:last-child{border:none;}
+  .rh b{color:var(--gold);}
+  .hidden{display:none!important;}
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="errbox" style="display:none;position:fixed;left:8px;right:8px;top:8px;padding:10px;
+  background:#3a1717;border:1px solid var(--red);border-radius:10px;color:#ffd9c9;font-size:12px;z-index:99"></div>
+<script>
+try{ document.title = "C|boot"; }catch(e){}
+window.onerror = function(m, src, line){
+  try{ var b=document.getElementById("errbox"); b.style.display="block";
+    b.textContent = "出错了：" + m + "（第 " + line + " 行）"; }catch(e){}
+};
+
+/* ===== 剧本库（数据，引擎只读不写死剧情） ===== */
+const SCRIPT_LIB = [
+  /* ================= 本 1 · 悬疑 · 简单 ================= */
+  {
+    id: "blackout19", title: "停电的十九分钟", cat: "悬疑", cover: "🔌",
+    tag: "现代 · 民宿 · 本格", brief: "周五团建，城郊民宿突然停电。十九分钟后，老板倒在院子里的石桌旁。",
+    players: 5, minutes: 15, level: "简单",
+    roles: [
+      { id: "suqing", name: "苏晴", tag: "28 · HR", outfit: "米白色卫衣，棕色及肩发",
+        segs: [
+          "你是苏晴，公司 HR。这次团建是你定的地方，挑中这家民宿，是因为老板周立给你打了七折。",
+          "七折是有条件的。过去半年，你分三次把团建经费挪了 3.8 万去补自己的窟窿，周立全知道，还截了图。",
+          "20:45 你去前台问院子灯几点关、配电箱在哪，前台本子上那行字是你写的。21:00 你拉了总闸，院子一片黑。",
+          "21:05 你把周立约到桂花树下求他再宽限几天，他不肯，说要报警。你推了他一把，他后退时后脑磕在石桌角上，闷响一声就不动了。",
+          "你擦了两下桌面，把湿纸巾扔进厨房垃圾桶——里面没人，台面上放着一罐没开的啤酒。你快步上楼。"
+        ],
+        secret: "你挪用了 3.8 万团建经费，周立有截图；今晚的电闸是你拉的。",
+        goal: "咬死「我一直在房间找蜡烛」，不要承认去过配电箱和院子。" },
+      { id: "gaoyuan", name: "高远", tag: "35 · 部门经理", outfit: "深蓝色衬衫，黑色皮鞋",
+        segs: [
+          "你是高远，部门经理，这次团建的带队人。表面上你是全场最镇定的人。",
+          "半年前你私下找周立借了 8 万，写了借条，说好这个月还，你老婆不知道这笔钱。",
+          "21:02 到 21:14 你在二楼阳台给客户打电话，通话记录能证明。",
+          "打电话时你听见院子里有两个人说话，一个是周立，另一个是女声，压得很低，像在争什么。你没下去看。"
+        ],
+        secret: "你欠周立 8 万，借条还在他手上。",
+        goal: "别让人知道借条的事，一旦说出来你就是最有动机的那个。" },
+      { id: "chenmo", name: "陈默", tag: "30 · 程序员", outfit: "黑色 T 恤，灰色拖鞋",
+        segs: [
+          "你是陈默，程序员。你对这次团建毫无兴趣，只想把手上的版本发出去。",
+          "昨天晚上你因为 wifi 太差跟周立吵过，还摔了个杯子，隔壁都听见了。",
+          "21:00 停电后你一直用笔记本电池改代码，本地提交了两次，但没网推不上去。",
+          "21:02 你下楼接水，路过楼梯口时看见配电箱那边有个穿浅色衣服的人影，一闪就进了楼梯。你没在意。"
+        ],
+        secret: "昨晚你跟周立吵架时说过「我明天就投诉到平台让你关门」。你还拿了冰箱里两瓶啤酒。",
+        goal: "你怕那句话被当成动机，也怕被知道自己偷拿东西。" },
+      { id: "azhe", name: "阿哲", tag: "24 · 实习生", outfit: "灰色卫衣，白色球鞋",
+        segs: [
+          "你是阿哲，刚来两个月的实习生。你偷偷把女朋友带来了，藏在车里，说好散了再溜出去。",
+          "21:00 停电时你在房间给女朋友发消息，山上没信号，一直转圈发不出去。",
+          "21:05 你下楼去厨房拿啤酒，冰箱停了，你摸黑翻了一会儿。21:07 听见院子方向「咚」一声闷响，像重东西砸在石头上，你以为是花盆倒了。",
+          "21:20 你拿着啤酒去院子抽烟，看见周立倒在石桌旁，头朝着桂花树。"
+        ],
+        secret: "你偷偷带了女朋友来，违反公司规定；你还是第一个发现尸体的人。",
+        goal: "你既怕被当成凶手，也怕带女朋友的事被公司知道。" },
+      { id: "linxiaoman", name: "林小满", tag: "26 · 策划", outfit: "酒红色针织衫，黑色长直发",
+        segs: [
+          "你是林小满，策划。整个晚上你都在处理一件跟团建无关的事：跟男朋友提分手。",
+          "21:04 到 21:12，你在房间跟他语音吵了八分钟，微信里有通话记录。",
+          "吵到一半，你听见走廊上有脚步声很快地走过去，往楼梯口方向，很急，不像散步。你没出门看。",
+          "停电对你没影响，你房间的蜡烛到现在都没拆封。"
+        ],
+        secret: "你今晚在电话里提了分手，情绪很差，不想让同事看出来。",
+        goal: "你有完整不在场证明，但不喜欢被追问，能少说就少说。" }
+    ],
+    clues1: [
+      { text: "石桌东侧的桌角有一块指甲盖大的暗红色擦痕，旁边桌面有一片被湿布擦过的弧形水痕。" },
+      { text: "厨房垃圾桶最上面有一团湿纸巾，展开后内侧是暗红色，带一股洗手液的味道。" },
+      { text: "院子角落的配电箱，闸刀是被人手动拉下的，没有跳闸的烧灼痕迹；箱门缝里卡着一根约 30 厘米的棕色头发。" },
+      { text: "监控最后一帧停在 20:59：周立一个人站在桂花树下看手机。21:00 之后没有任何画面。" },
+      { text: "五间客房的蜡烛全部塑封未拆，保洁说 20:30 就放在每间房桌上了。" },
+      { text: "前台登记本上有一行手写小字：「配电箱在楼梯下」，写于 20:45 左右，没人承认是自己写的。" }
+    ],
+    clues2: [
+      { by: "高远", text: "21:05 左右我在阳台打电话，听见院子里有两个人在说话，一个是周立，另一个是女声，压得很低，在争什么。" },
+      { by: "陈默", text: "21:02 我下楼接水，看见配电箱那边有个穿浅色衣服的人影，一闪就进了楼梯口。" },
+      { by: "阿哲", text: "21:07 我在厨房，听见院子方向「咚」的一声闷响，像重东西砸在石头上。" },
+      { by: "林小满", text: "21:08 左右走廊上有人快步走过，脚步很急，往楼梯口方向去了。" },
+      { by: "苏晴", text: "我一直在房间。中间好像从窗户看见院子里有个黑影跑过去，太快了，没看清。" }
+    ],
+    truth: {
+      killer: "苏晴",
+      timeline: [
+        "20:45　苏晴到前台打听院子灯和配电箱的位置，并写下「配电箱在楼梯下」。",
+        "20:59　周立独自在桂花树下看手机，这是他最后一次出现在监控里。",
+        "21:00　苏晴拉下总闸，全院停电，监控同时失效。",
+        "21:02　陈默下楼接水，看见配电箱旁一个浅色衣服的人影闪进楼梯——那是苏晴。",
+        "21:05　苏晴把周立约到桂花树下，求他别报警。高远在阳台听到了那个女声。",
+        "21:07　周立拒绝，苏晴推了他一把，他后退时后脑撞上石桌角，发出闷响。阿哲在厨房听到了。",
+        "21:08　苏晴用湿纸巾擦了两下桌面，把纸巾扔进厨房垃圾桶，快步上楼。林小满听到了脚步声。",
+        "21:20　阿哲到院子抽烟，发现尸体。"
+      ],
+      explain: [
+        "三条硬证据全指向苏晴：配电箱里的棕色头发（她棕色及肩发）、陈默看到的浅色人影（她穿米白卫衣）、她说「在房间点蜡烛刷手机」——五间房蜡烛都没拆封，而且停电加山上无信号，手机根本刷不了。",
+        "时间线也咬得很死：21:05 的女声争执、21:07 的闷响、21:08 的急促脚步，由三个人分别提供，正好串成争执—失手—离开。",
+        "高远听到的是女声，嫌疑人只剩苏晴和林小满；而林小满 21:04–21:12 有八分钟语音记录，时间被完全锁死。"
+      ],
+      redHerrings: [
+        { who: "高远", why: "欠周立 8 万、有借条，动机看起来最重；但他 21:02–21:14 一直在通话，且他听到的是女声。" },
+        { who: "陈默", why: "前一晚吵架摔杯子说过狠话；但他 21:02 是目击者而非当事人，黑 T 恤也对不上「浅色衣服」。" },
+        { who: "阿哲", why: "第一个发现尸体、还藏着女朋友，看着最心虚；但他穿灰色卫衣，21:05–21:20 一直在厨房和房间之间。" },
+        { who: "林小满", why: "她是另一个女性，但八分钟通话是铁的不在场证明，且黑长直对不上棕色头发。" }
+      ]
+    },
+    timing: { read: 180, discuss: 180, vote: 60 }
+  },
+
+  /* ================= 本 2 · 恐怖 · 中等 ================= */
+  {
+    id: "bed7", title: "第七个床位", cat: "恐怖", cover: "🕯️",
+    tag: "深山 · 老客栈 · 民俗", brief: "六人间只住了五个人，可每天早上，第六张床的被子都是乱的。",
+    players: 5, minutes: 18, level: "中等",
+    roles: [
+      { id: "zhouye", name: "周野", tag: "27 · 摄影师", outfit: "深灰连帽衫，42 码运动鞋",
+        segs: [
+          "你是周野，摄影师。你来这家「云顶客栈」，不是为了拍照。",
+          "十年前你妹妹周雨在这里失踪，老板娘兰姨说她「跟人跑了」。你不信。你查了十年，才知道那口井。",
+          "你改了名字，换了身份证上的一个字，只有沈老师见过你小时候的照片。",
+          "你每晚都去那间六人房，睡第六张床——那是你妹妹当年睡的位置。你把她的旧发卡和一张儿童乐园门票压在枕头下。",
+          "凌晨 2:10，你把兰姨叫到后院井边，逼她承认十年前听见了落水声却没开门。她后退一步，踏空了。"
+        ],
+        secret: "你是周雨（十年前「走失」的女孩）的哥哥，本名周野，你改了名才住进来的。",
+        goal: "你在所有人面前是「一个来拍照的旅客」。别让人知道你认识这家人。" },
+      { id: "tangtang", name: "唐糖", tag: "24 · 博主", outfit: "粉色开衫，37 码帆布鞋",
+        segs: [
+          "你是唐糖，做「凶宅探秘」视频的博主。你是冲着这家的传闻来的。",
+          "你在走廊尽头偷偷装了一个针孔摄像头，想拍到「第七个床位」的灵异画面。",
+          "凌晨 2:10 你听见后院有东西拖过地面的声音，你没敢出去，只把摄像头对准了后院。",
+          "那段夜视画面上有个人影，穿着连帽衫，拖着什么往井边走。画面太糊了。"
+        ],
+        secret: "你在别人家偷偷装了摄像头，这事一暴露你就完了——所以你一直不敢把视频拿出来。",
+        goal: "你想靠这段视频涨粉，又怕被追究偷拍。别让人知道摄像头是你装的。" },
+      { id: "laok", name: "老K", tag: "35 · 货车司机", outfit: "迷彩夹克，43 码工装靴",
+        segs: [
+          "你是老K，跑山路的货车司机，这次是顺路住一晚。",
+          "十年前的那个晚上，你开车经过这条山路，车灯扫过井边，看见一个人蹲在那里，穿深色衣服。你按了喇叭，那人抬头看了一眼。夜色里看不清脸，你一直以为是附近的男人。",
+          "第二天兰姨塞给你两千块，让你「别乱说话」。你收了。",
+          "这十年你每次跑这条线都绕开这家客栈，这次是轮胎坏了才不得不停下。"
+        ],
+        secret: "十年前你在井边看见过一个人，还收了兰姨的封口费。",
+        goal: "你怕被当成同伙，也怕十年前的事被翻出来。你嘴上会说「那是个男人」，因为你真的一直这么以为。" },
+      { id: "shen", name: "沈老师", tag: "42 · 中学老师", outfit: "白衬衫，41 码皮鞋",
+        segs: [
+          "你是沈老师，县城中学的老师，也是兰姨的旧识。你每年暑假都来住两天。",
+          "前年兰姨喝多了，跟你说过一句：「那孩子掉下去的时候，我在屋里，我听见了。」你劝她自首，她不肯。",
+          "你后来把这件事讲给了一个自称写地方志的年轻人——那个人问得特别细，还问过井的位置。",
+          "今晚你又来劝她。她还是那句话：「都过去十年了。」"
+        ],
+        secret: "你知道十年前的真相，却没报警，还把细节讲给了一个陌生人。",
+        goal: "你心里有愧，但你别承认自己跟外人说过这些——那等于承认你间接害了她。" },
+      { id: "xiaoman", name: "小满", tag: "22 · 大学生", outfit: "浅黄睡衣，38 码拖鞋",
+        segs: [
+          "你是小满，大学生，跟朋友出来玩，胆子最小。",
+          "第一晚你就被吓到了：半夜去厕所，看见走廊尽头站着一个人，穿连帽衫，一动不动，你尖叫着跑回房间。",
+          "第二天你跟兰姨说要退房，兰姨只回了一句：「那间房，本来不该住人。」",
+          "你偷偷查过这家店的旧新闻，只查到一条 2016 年的寻人启事，照片上的女孩跟你差不多大。"
+        ],
+        secret: "你其实拍到了那张寻人启事的照片，但你怕惹事，一直没给别人看。",
+        goal: "你只想赶紧离开这里，不想被卷进去。" }
+    ],
+    clues1: [
+      { text: "后院井台边有两种鞋印：一种女式布鞋，另一种是带波浪纹的运动鞋，尺码约 42。" },
+      { text: "六人房里第六张床的被子是乱的，枕头下压着一枚 2016 年的旧发卡和一张 2016 年 8 月的儿童乐园门票。" },
+      { text: "客栈电闸在凌晨 2:00 被人拉下，配电房的门锁早就坏了，任何人都能进。" },
+      { text: "唐糖的相机存储卡里有一段 2:12 的夜视画面：一个人影穿着连帽衫，从后院拖着一个东西往井边走。" },
+      { text: "兰姨手机里有一条没发出去的短信，只有四个字：「他回来了」。" },
+      { text: "老K 的行车记录仪里，有一段 2016 年 8 月 12 日夜里经过这条山路的记录。" }
+    ],
+    clues2: [
+      { by: "唐糖", text: "2:10 我听见后院有东西拖过地面的声音，很沉，像麻袋。" },
+      { by: "老K", text: "十年前那天晚上，我车灯扫过井边，看见一个人蹲在那里，穿深色衣服。我按了喇叭，那人抬头看了一眼，夜色里看不清脸，我一直以为是附近的男人。" },
+      { by: "沈老师", text: "兰姨前年跟我说过：「那孩子掉下去的时候，我在屋里，我听见了。」" },
+      { by: "小满", text: "我半夜看见走廊尽头站着一个人，穿连帽衫，一动不动，就站在那间六人房门口。" },
+      { by: "周野", text: "我一直在房间睡觉，什么都没听见。" }
+    ],
+    truth: {
+      killer: "周野",
+      timeline: [
+        "2016 年 8 月 12 日　周雨在井边坠落。兰姨在屋里听见了，没有开门；她随后一个人在井边搬石头想盖住井口——老K 车灯扫到、抬头看了一眼的那个「男人」，其实就是穿深色衣服的兰姨。",
+        "十年间　兰姨对外说女孩「跟人跑了」，收了两千块封住老K 的嘴。",
+        "几天前　沈老师把细节讲给了一个「写地方志的年轻人」——那就是周野。",
+        "今晚　周野住进客栈，每晚去六人房睡第六张床，把妹妹的发卡和门票压在枕头下。",
+        "凌晨 2:00　周野拉下电闸，让监控失效。",
+        "凌晨 2:10　他把兰姨叫到井边，逼她承认。她后退一步踏空落井。「拖东西」的声音，是他在搬花盆想盖住井口。",
+        "凌晨 2:20　他回房。第二天一早，兰姨被发现死在井里。"
+      ],
+      explain: [
+        "42 码运动鞋（井台鞋印）只有周野穿 42 码；连帽衫也只有他穿（唐糖的开衫、小满的睡衣、沈老师的衬衫、老K 的迷彩夹克都对不上）。",
+        "第六张床枕头下的发卡和 2016 年门票，是外来人带进来的东西——本店没有任何一件旧物长这样，「闹鬼」的传闻是他自己制造出来的。",
+        "「他回来了」四个字，说明兰姨认出了他；而认识这家人、又查得到井的位置的，只有那个「写地方志的年轻人」。沈老师的证词把这条线接上。"
+      ],
+      redHerrings: [
+        { who: "唐糖", why: "她装了针孔摄像头、藏着关键视频不说，看着最可疑；但她 2:10 在房间，摄像头拍到的人穿连帽衫，不是她的开衫。" },
+        { who: "老K", why: "十年前在井边出现过、还收了封口费，像同谋；但他 43 码工装靴，且当年他看见的是「一个男人蹲着」。" },
+        { who: "沈老师", why: "知情不报、还把事情讲给外人，道德上最难洗；但他 41 码皮鞋，且他讲故事的对象正是周野——他是被利用的人。" },
+        { who: "小满", why: "她「见鬼」的证词最像精神紧张编的；但她 38 码拖鞋，且她看到的连帽衫人影，恰好是周野每晚去六人房。" }
+      ]
+    },
+    timing: { read: 210, discuss: 210, vote: 60 }
+  },
+
+  /* ================= 本 3 · 校园 · 简单 ================= */
+  {
+    id: "moment", title: "谁删了那条朋友圈", cat: "校园", cover: "📱",
+    tag: "毕业旅行 · 轻喜 · 无尸体", brief: "大鹏要在班级群发一条五年前的爆料，凌晨两点，草稿没了，U 盘也被格式化了。",
+    players: 5, minutes: 12, level: "简单", verdictLabel: "谁动了手",
+    roles: [
+      { id: "jiangye", name: "江野", tag: "24 · 应届生", outfit: "白色球衣，44 码球鞋",
+        segs: [
+          "你是江野。五年前高考前，你本该拿到那个保研推荐名额，最后被顶掉了，你一直以为是运气。",
+          "直到上个月你才知道：当年有人替你写了举报信，又被压了下来。你早就签了和解，不想再翻。",
+          "大鹏说他手里有证据，今晚要发班级群。你劝过他别发，但你没拦。",
+          "凌晨 1:30 你在阳台抽烟，看见客厅里有个人弯着腰在弄插线板，太黑看不清。"
+        ],
+        secret: "你三个月前就知道顶替的事，但你签了和解协议，还拿了一笔补偿。",
+        goal: "你不想让人知道你拿了钱——那会让你看起来像是「用沉默换了钱」的人。" },
+      { id: "suhe", name: "苏禾", tag: "24 · 学院行政", outfit: "浅蓝衬衫，白色帆布鞋",
+        segs: [
+          "你是苏禾，现在在学院做行政。五年前，那份举报材料是你经手的。",
+          "你当时只是个大三的勤工俭学学生，老师让你「先放着」，你就放进抽屉了。后来它就不见了。",
+          "你今晚来，是想跟大鹏道个歉。1:20 你敲过他的门，没人应。",
+          "你比谁都怕那条朋友圈发出去——不是因为你有罪，而是因为你的名字会出现在材料上。"
+        ],
+        secret: "当年那份举报材料是你收下的，你没上报。",
+        goal: "你想坦白，又怕一坦白就变成「主谋」。别急着承认。" },
+      { id: "laoma", name: "老马", tag: "24 · 大鹏室友", outfit: "灰色卫衣，拖鞋",
+        segs: [
+          "你是老马，大鹏的室友，也是这次旅行的组织者。",
+          "凌晨 1:31，你用大鹏的指纹解开了他的手机——你只是想删掉自己那张毕业照上的丑图。",
+          "你翻到相册就慌了，没敢多看，把手机放回去了。你发誓你没删别的东西。",
+          "大鹏摔断腿被送医院后，你一直在群里替他说话，因为你心虚。"
+        ],
+        secret: "你偷偷用大鹏的指纹解锁了他的手机，还翻了他的相册。",
+        goal: "你怕被当成删爆料的人，所以你一直强调「我只看了照片」。" },
+      { id: "xiaoyu", name: "小雨", tag: "23 · 大鹏前女友", outfit: "黑色针织裙，白色单鞋",
+        segs: [
+          "你是小雨，大鹏的前女友。分手分得不太好看，但这次旅行是他叫你来的。",
+          "他的手机密码还是你的生日，一直没改。1:52 你给他发过一条消息，显示已读，但他没回。",
+          "你知道他要发什么——那条爆料里也有你，你是当年那封举报信的起草人之一。",
+          "你没删任何东西。你只是没阻止他。"
+        ],
+        secret: "当年那封举报信是你写的，你怕被翻出来。",
+        goal: "你希望那条爆料永远发不出去，但你不能表现出你希望它消失。" },
+      { id: "chenlaoshi", name: "陈老师", tag: "30 · 随行辅导员", outfit: "深灰 POLO 衫，黑色皮鞋",
+        segs: [
+          "你是陈老师，这次毕业旅行的随行辅导员。你在这所学校待了八年，明年要评职称。",
+          "五年前，那份举报材料最后是你签字「不予受理」的。你当时觉得是小事，现在它要变成一条朋友圈。",
+          "你的房间有民宿唯一的稳定网络，你还借大鹏的电脑改过论文，那台电脑你有管理员权限。",
+          "1:40 你在群里发了句「我先睡了，明天早起」。你确实说了这句话。"
+        ],
+        secret: "当年是你签字压下了举报材料；今晚你动过大鹏的电脑和手机。",
+        goal: "你必须让大家相信你 1:40 就睡了。你的说辞是「我在房间整理材料」。" }
+    ],
+    clues1: [
+      { text: "大鹏的 U 盘被格式化，操作时间 01:47。电脑日志显示用的是管理员账户——这台电脑只有大鹏和陈老师有管理员权限（陈老师借它改过论文）。" },
+      { text: "大鹏手机里那条爆料草稿被删，时间 01:52。解锁记录显示前一次是指纹解锁 01:31。" },
+      { text: "客厅插线板被挪到了沙发后面，上面插着大鹏的笔记本——像是有人不想被看见在用电脑。" },
+      { text: "陈老师 01:40 在班级群发「我先睡了」，但民宿门卡记录显示他 01:59 才刷开自己的房门。" },
+      { text: "大鹏的行李箱夹层被翻过，钱包和相机都在，只有夹层是敞开的。" },
+      { text: "民宿一楼走廊的感应灯记录：01:45 亮过一次，01:58 又亮过一次。" }
+    ],
+    clues2: [
+      { by: "江野", text: "1:30 我在阳台抽烟，看见客厅有个人弯腰在弄插线板，太黑看不清是谁。" },
+      { by: "苏禾", text: "1:20 我敲过大鹏的门想道歉，没人应。" },
+      { by: "老马", text: "1:31 我用他的指纹开了手机看照片，看完就放回去了，我没删东西。" },
+      { by: "小雨", text: "1:52 我给他发消息，显示已读，他没回——那时候他应该在医院。" },
+      { by: "陈老师", text: "我一直在房间整理材料，快两点才下楼接水。" }
+    ],
+    truth: {
+      killer: "陈老师",
+      timeline: [
+        "01:20　苏禾敲门想道歉，没人应——大鹏在院子露台上用手机写爆料，笔记本留在客厅充电。",
+        "01:30　江野在阳台看见客厅有人弯腰弄插线板——那是陈老师在给笔记本找插座。",
+        "01:31　老马用大鹏的指纹解锁手机看照片，看完全部放回。",
+        "01:40　陈老师在群里发「我先睡了」，为自己造不在场证明。",
+        "01:45　走廊感应灯亮（他下楼），把插线板挪到沙发后面，开始用大鹏的电脑。",
+        "01:47　格式化 U 盘。01:50　大鹏回客厅把手机放在桌上，转身去厨房倒水。",
+        "01:52　陈老师删掉手机里的爆料草稿。01:58　感应灯再亮，他上楼；01:59 刷卡回房——比他那句「我先睡了」晚了 19 分钟。",
+        "02:00 之后　大鹏发现东西全没了，气冲冲下楼，在楼梯上踩空摔断了腿。"
+      ],
+      explain: [
+        "格式化 U 盘需要管理员权限，全屋只有两个人有：大鹏自己和陈老师。而 01:52 手机被删时，大鹏正在楼下客厅，手机在桌上。",
+        "「我先睡了」是伪造的时间点。门卡记录是机器写的，比群消息可信：他 01:58 才回房，中间 18 分钟正好覆盖格式化（01:47）和删草稿（01:52）。",
+        "他知道 U 盘在哪——只有帮他搬过行李的人碰过那个夹层；而插线板被挪到沙发后面，是有人不想被阳台的人看见在用电脑。"
+      ],
+      redHerrings: [
+        { who: "老马", why: "他确实动了手机，指纹解锁 01:31 有记录；但删除发生在 01:52，那时他早回房了，而且他没有电脑管理员权限。" },
+        { who: "小雨", why: "她是举报信起草人、还知道手机密码；但 01:52 她是发消息的那一方，显示已读恰恰说明手机在别人手上。" },
+        { who: "苏禾", why: "当年经手材料，最有「销毁证据」的动机；但她 01:20 敲门时大鹏不在，之后一直在房间，也没有管理员权限。" },
+        { who: "江野", why: "被顶替名额的人，看起来最想报复；但他签了和解还拿了补偿，而且他是目击者——看见的那个人不是他自己。" }
+      ]
+    },
+    timing: { read: 150, discuss: 150, vote: 60 }
+  },
+
+  /* ================= 本 4 · 民国 · 烧脑 ================= */
+  {
+    id: "incense", title: "第三炷香", cat: "民国", cover: "🏮",
+    tag: "民国 · 宗族 · 祠堂", brief: "祭祖只点两炷香，那晚供桌上却点了三炷。族长死在蒲团上，眼睛还睁着。",
+    players: 5, minutes: 20, level: "烧脑",
+    roles: [
+      { id: "shenyan", name: "沈砚", tag: "28 · 族中读书人", outfit: "青布长衫，41 码布鞋",
+        segs: [
+          "你是沈砚，族里唯一念过新学堂的人。族长沈万山是你叔父。",
+          "二十年前，你母亲被指「通奸」，沉了塘。你一直以为是她做错了事。",
+          "上个月你在旧账房里翻到一本二十年前的田契，才知道那亩水田本就姓沈——是你母亲的嫁妆。",
+          "今晚你带着账本进祠堂，把田契摔在他面前。他骂你「孽种」，让你滚。你走的时候碰倒了门槛边的茶盏。"
+        ],
+        secret: "你今晚带账本去祠堂跟族长对质，还说过「你会遭报应」。",
+        goal: "你恨不得他死，但你没动手。可你一说实话，所有人都会认定是你。" },
+      { id: "aheng", name: "阿蘅", tag: "22 · 族长养女", outfit: "月白短袄，36 码绣鞋",
+        segs: [
+          "你是阿蘅，族长养大的，族里人都当你是他捡来的丫头。",
+          "你娘临终前告诉你：你是沈万山的亲女儿，只是不能认。",
+          "族规里有一条老规矩：给「还魂的人」点第三炷香，死者若冤，香会自己灭。你想用这一招逼他认你。",
+          "今晚你偷偷点了第三炷香，跪在供桌后面等。香烧了一小截就灭了——你吓得跑了出去。"
+        ],
+        secret: "第三炷香是你点的；你是族长的私生女。",
+        goal: "你怕被当成凶手，更怕「私生女」三个字传出去。" },
+      { id: "zhao", name: "赵先生", tag: "45 · 镇上账房", outfit: "灰绸马褂，40 码布鞋",
+        segs: [
+          "你是赵先生，替沈家管了十五年账。",
+          "这三年族里的公账亏空了一千二百块大洋，账是你做的，钱不是你拿的——是三叔公一支一支抽走的。",
+          "今晚族长说要在祠堂当众查账。你腿都软了。",
+          "你去灶房催参汤时，看见三叔公从灶房出来，手里攥着一块湿布，见你就塞进袖子里了。"
+        ],
+        secret: "你替三叔公做了三年假账，亏空一千二百块。",
+        goal: "你怕查账，但更怕被当成杀人灭口的那个人。" },
+      { id: "sanshu", name: "三叔公", tag: "60 · 族老", outfit: "藏青长袍，42 码布鞋",
+        segs: [
+          "你是三叔公，族里辈分最高的老人。族里的事，明面上族长说了算，暗地里你说了算。",
+          "三年里你从公账上抽了一千二百块，赵先生替你做的账。今晚族长要当众查，查出来你就完了。",
+          "参汤是柳娘熬的，你趁她去送饭，往碗里加了点东西——山里人治心口的偏方，多一点点就要命。",
+          "你把族长袖里的药瓶换成了空的。他心口一疼，摸出药瓶，倒不出来。"
+        ],
+        secret: "你贪了一千二百块，还在参汤里下了乌头，换空了族长的药瓶。",
+        goal: "你必须让人相信你整晚都在前厅陪客。有人问起灶房，就说你没去过。" },
+      { id: "liuniang", name: "柳娘", tag: "35 · 厨娘", outfit: "靛蓝围裙，37 码布鞋",
+        segs: [
+          "你是柳娘，在沈家灶上做了十年饭。",
+          "今晚的参汤是你熬的，熬好放在灶上温着，你去给阿蘅送了一趟饭，来回不到一刻钟。",
+          "回来的时候汤碗不见了，你以为是下人端走了。",
+          "你什么都没看见，但你记得一件事：灶房的盐罐被人动过，盖子没盖严——那罐盐旁边，放着一小包用油纸包着的灰白粉末。"
+        ],
+        secret: "你看见灶台上有一包来路不明的粉末，但你怕惹事，没敢说。",
+        goal: "你只想撇清自己熬的汤，别被当成下毒的人。" }
+    ],
+    clues1: [
+      { text: "供桌上点了三炷香。族规写明祭祖只点两炷，第三炷是给「还魂的人」点的；第三炷只烧了一小截就灭了。" },
+      { text: "族长袖中的药瓶是空的——他心口疼时该吃药，瓶里一粒都没有。" },
+      { text: "参汤碗底有一层灰白色沉淀，凑近闻有股土腥味。" },
+      { text: "门槛外有一只摔碎的茶盏，碎片朝外——像是有人往外走时碰倒的。" },
+      { text: "旧账房里的族产账本，最后一页被撕掉，撕口很新。" },
+      { text: "族长右手掌心有一道浅浅的烫痕，是端碗时烫的。" }
+    ],
+    clues2: [
+      { by: "阿蘅", text: "第三炷香是我点的。我想让他认我，没别的意思。" },
+      { by: "沈砚", text: "我把账本摔在他面前，他让我滚。茶盏是我出门时碰倒的。" },
+      { by: "赵先生", text: "我去灶房催汤的时候，看见三叔公从里面出来，手里攥着一块湿布。" },
+      { by: "柳娘", text: "汤熬好我放在灶上，去给阿蘅送了趟饭，回来碗就没了。灶台上还有一包油纸裹的灰白粉末。" },
+      { by: "三叔公", text: "我整晚都在前厅陪客，一步没离开。" }
+    ],
+    truth: {
+      killer: "三叔公",
+      verdictLabel: "凶手",
+      timeline: [
+        "前一晚　三叔公从旧账房撕走账本最后一页（亏空明细），撕口还很新。",
+        "傍晚　族长宣布今晚祭祖后当众查族产账，三叔公知道自己三年抽走的一千二百块要露。",
+        "戌时　柳娘熬好参汤放在灶上，去给阿蘅送饭。",
+        "同一时间　三叔公进灶房，往汤里下了乌头，并用湿布擦掉碗沿的药末。赵先生在门口撞见他。",
+        "戌时三刻　阿蘅偷偷点上第三炷香，跪在供桌后。",
+        "亥时初　族长端参汤进祠堂（掌心烫痕说明碗是他自己端的），喝下后心口发作，摸药瓶——瓶已被换空。",
+        "同一时刻　沈砚带账本闯入对质，被赶走，门槛外碰倒茶盏（碎片朝外，证明他是往外走）。",
+        "亥时一刻　族长倒毙蒲团。阿蘅听见动静跑出去，第三炷香在她跑动时被风带灭。",
+        "次日　族长被发现死在祠堂，眼睛还睁着。"
+      ],
+      explain: [
+        "药瓶是空的，这是全案最关键的一条：族长死于心疾发作，但药被提前换走了——能进他身、知道他药放在哪的，只有族老和贴身下人。",
+        "参汤碗底的灰白沉淀（乌头）+ 掌心烫痕（他自己端的碗，没人喂），把下毒点锁在「汤」上；柳娘说她离开不到一刻钟，而这期间只有三叔公进过灶房（赵先生目击）。",
+        "沈砚的茶盏碎片朝外、账本撕页很新，说明他是被赶走的人，不是行凶的人；阿蘅点第三炷香是民俗动作，与死因无关。"
+      ],
+      redHerrings: [
+        { who: "沈砚", why: "有杀母之仇、当晚对质、还说过「你会遭报应」，看起来最像；但茶盏碎片朝外说明他在往外走，且他没有下毒的条件。" },
+        { who: "阿蘅", why: "她点了第三炷香、还躲在供桌后，最像「仪式性杀人」；但她是私生女，只想认父，没有动机也没有药。" },
+        { who: "赵先生", why: "他做假账、怕查账，动机充足；但他目击了三叔公从灶房出来，反而成了关键证人。" },
+        { who: "柳娘", why: "汤是她熬的，最容易被认定下毒；但她中途离开，且她主动提到那包粉末——凶手不会自己指出物证。" }
+      ]
+    },
+    timing: { read: 240, discuss: 240, vote: 60 }
+  }
+];
+
+/* ===== MQTT ===== */
+const BROKERS = ["wss://broker.hivemq.com:8884/mqtt","wss://broker.emqx.io:8084/mqtt","wss://test.mosquitto.org:8081/mqtt"];
+const PREFIX = "ww10/";
+let brokerIdx = 0;
+
+class MiniMqtt{
+  constructor(onMessage, onStatus){
+    this.onMessage = onMessage || function(){};
+    this.onStatus = onStatus || function(){};
+    this.ws = null; this.connected = false; this.subs = new Set();
+    this.retry = 0; this.fails = 0;
+  }
+  connect(){
+    const self = this;
+    const url = BROKERS[brokerIdx % BROKERS.length];
+    try{ this.ws = new WebSocket(url, ["mqtt"]); }catch(e){ this.onStatus("error"); return; }
+    this.ws.binaryType = "arraybuffer";
+    this.ws.onopen = function(){
+      self.send(self._connect("c"+Math.random().toString(36).slice(2,9)));
+      self.ping = setInterval(function(){ self.send(new Uint8Array([0xC0,0x00])); }, 30000);
+    };
+    this.ws.onmessage = function(ev){ self._handle(new Uint8Array(ev.data)); };
+    this.ws.onclose = function(){
+      self.connected = false; clearInterval(self.ping); self.onStatus("closed");
+      self.fails++; if(self.fails >= 3){ brokerIdx = (brokerIdx+1) % BROKERS.length; self.fails = 0; }
+      setTimeout(function(){ self.connect(); }, Math.min(8000, 800*(++self.retry)));
+    };
+    this.ws.onerror = function(){ self.onStatus("error"); };
+  }
+  _len(n){ const o=[]; do{ let b=n%128; n=Math.floor(n/128); if(n) b|=0x80; o.push(b); }while(n); return o; }
+  _pack(h, body){ return new Uint8Array([h].concat(this._len(body.length), body)); }
+  _connect(cid){
+    const enc = new TextEncoder();
+    const name = enc.encode("MQTT"), id = enc.encode(cid);
+    const body = [0x00, name.length];
+    for(const b of name) body.push(b);
+    body.push(0x04, 0x02, 0x00, 0x3c, (id.length>>8)&0xff, id.length&0xff);
+    for(const b of id) body.push(b);
+    return this._pack(0x10, body);
+  }
+  subscribe(t){
+    this.subs.add(t);
+    if(!this.connected) return;
+    const e = new TextEncoder().encode(t);
+    const body = [0x00, 0x01, (e.length>>8)&0xff, e.length&0xff];
+    for(const b of e) body.push(b);
+    body.push(0x00);
+    this.send(this._pack(0x82, body));
+  }
+  publish(t, obj, retain){
+    if(!this.connected) return;
+    const et = new TextEncoder().encode(t), em = new TextEncoder().encode(JSON.stringify(obj));
+    const body = [(et.length>>8)&0xff, et.length&0xff];
+    for(const b of et) body.push(b);
+    for(const b of em) body.push(b);
+    this.send(this._pack(retain ? 0x31 : 0x30, body));
+  }
+  send(u8){ if(this.ws && this.ws.readyState === 1) this.ws.send(u8); }
+  _handle(d){
+    if(!d.length) return;
+    const type = d[0] >> 4;
+    let i = 1, mult = 1, len = 0;
+    while(i < d.length){ const b = d[i++]; len += (b & 0x7f)*mult; mult *= 128; if(!(b & 0x80)) break; }
+    if(type === 2){ this.connected = true; this.retry = 0; this.fails = 0; this.onStatus("ok");
+      for(const t of this.subs) this.subscribe(t); return; }
+    if(type === 3){
+      const tl = (d[i]<<8)|d[i+1]; i += 2;
+      const topic = new TextDecoder().decode(d.slice(i, i+tl)); i += tl;
+      const payload = new TextDecoder().decode(d.slice(i, i + (len-2-tl)));
+      try{ this.onMessage(topic, JSON.parse(payload)); }catch(e){}
+    }
+  }
+}
+
+/* ===== 状态 ===== */
+const S = { screen:"join", pid:"", name:"", code:"", net:"", isHost:false, hostPid:"",
+  hostSeen:false, enterAt:0, state:null, lastStateAt:0, err:"", mq:null,
+  claimTimer:null, hb:null, healTimer:null, page:0 };
+const el = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rnd = n => Math.floor(Math.random()*n);
+const ph = c => PREFIX + c;
+const CATS = ["全部","悬疑","恐怖","校园","民国"];
+
+let ac = null;
+function unlockAudio(){ try{ if(!ac){ const AC=window.AudioContext||window.webkitAudioContext; if(AC) ac=new AC(); }
+  if(ac && ac.state === "suspended") ac.resume(); }catch(e){} }
+function beep(f,d){ try{ unlockAudio(); if(!ac) return;
+  const o=ac.createOscillator(), g=ac.createGain(); o.frequency.value=f||700;
+  o.connect(g); g.connect(ac.destination);
+  g.gain.setValueAtTime(.15, ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001, ac.currentTime+(d||180)/1000);
+  o.start(); o.stop(ac.currentTime+(d||180)/1000); }catch(e){} }
+function flash(){ try{ const b=document.body; let n=0;
+  const t=setInterval(function(){ b.style.background=(n%2===0)?"#3a1a10":""; if(++n>5){clearInterval(t);b.style.background="";} },200); }catch(e){} }
+function ping(){ beep(900,120); try{ if(navigator.vibrate) navigator.vibrate(80); }catch(e){} flash(); }
+document.addEventListener("click", unlockAudio, {once:true});
+
+/* ===== 房主端 ===== */
+const R = { code:null, phase:"lobby", players:[], script:null, filter:"全部",
+  assigned:{}, clues:[], clueIdx:0, votes:{}, deadline:0, t:null, readout:null,
+  revealAt:0, tie:null, tieRound:0 };
+
+function byPid(pid){ return R.players.filter(function(p){ return p.pid===pid; })[0]; }
+function roleOf(pid){ const id = R.assigned[pid]; if(!id || !R.script) return null;
+  return R.script.roles.filter(function(r){ return r.id === id; })[0] || null; }
+function metaOf(s){
+  return { id:s.id, title:s.title, cat:s.cat, cover:s.cover, tag:s.tag, brief:s.brief,
+    players:s.players, minutes:s.minutes, level:s.level, roleNames: s.roles.map(function(r){ return r.name; }) };
+}
+function startGame(){
+  if(!R.script) return "先选一个本";
+  if(R.players.length !== R.script.players)
+    return "这个本要 " + R.script.players + " 人，现在 " + R.players.length + " 人";
+  assignRoles();
+  R.phase = "read";
+  R.clues = []; R.clueIdx = 0; R.votes = {}; R.tie = null; R.tieRound = 0; R.readout = null;
+  R.deadline = Date.now() + (R.script.timing.read || 180)*1000;
+  broadcast(); armTimer();
+  return null;
+}
+function assignRoles(){
+  const roles = R.script.roles.slice();
+  // 凶手优先给房主（房主本来就能看到全部数据）
+  const killerName = R.script.truth.killer;
+  let kIdx = -1;
+  roles.forEach(function(r,i){ if(r.name === killerName) kIdx = i; });
+  const rest = roles.filter(function(r,i){ return i !== kIdx; });
+  for(let i=rest.length-1;i>0;i--){ const j=rnd(i+1); const t=rest[i]; rest[i]=rest[j]; rest[j]=t; }
+  R.assigned = {};
+  const hostPid = R.players[0].pid;
+  R.assigned[hostPid] = roles[kIdx] ? roles[kIdx].id : rest.pop().id;
+  const others = R.players.slice(1);
+  others.forEach(function(p, i){
+    const r = rest[i] || rest[rest.length-1];
+    R.assigned[p.pid] = r.id;
+  });
+}
+function armTimer(){
+  clearTimeout(R.t);
+  if(R.phase === "read"){
+    R.t = setTimeout(function(){ if(R.phase === "read"){ R.phase = "clue1"; R.clueIdx = 0; R.deadline = 0; broadcast(); } },
+      Math.max(1000, R.deadline - Date.now()));
+  } else if(R.phase === "discuss"){
+    R.t = setTimeout(function(){ if(R.phase === "discuss"){ R.phase = "vote"; R.votes = {}; R.deadline = Date.now()+60000; broadcast(); } },
+      Math.max(1000, R.deadline - Date.now()));
+  } else if(R.phase === "vote"){
+    R.t = setTimeout(function(){ if(R.phase === "vote") finishVote(); },
+      Math.max(1000, R.deadline - Date.now()));
+  }
+}
+function nextClue(){
+  if(R.phase === "read"){ R.phase = "clue1"; R.clueIdx = 0; }
+  const arr = R.phase === "clue1" ? R.script.clues1 : R.script.clues2;
+  if(R.clueIdx >= arr.length){
+    if(R.phase === "clue1"){ R.phase = "clue2"; R.clueIdx = 0; broadcast(); return; }
+    R.phase = "discuss"; R.deadline = Date.now() + (R.script.timing.discuss||180)*1000;
+    broadcast(); armTimer(); return;
+  }
+  const c = arr[R.clueIdx];
+  R.clues.push({ text:c.text, by:c.by || null });
+  R.clueIdx++;
+  if(R.clueIdx >= arr.length && R.phase === "clue2"){
+    // 最后一条发完，留给人看一眼
+  }
+  ping();
+  broadcast();
+}
+function finishVote(){
+  clearTimeout(R.t);
+  const tally = {};
+  Object.keys(R.votes).forEach(function(k){
+    const v = R.votes[k]; if(!v) return;
+    tally[v] = (tally[v]||0) + 1;
+  });
+  const ent = Object.keys(tally).map(function(k){ return [k, tally[k]]; })
+    .sort(function(a,b){ return b[1]-a[1]; });
+  if(!ent.length){ R.phase = "discuss"; R.deadline = Date.now()+60000; broadcast(); armTimer(); return; }
+  const top = ent[0][1], tops = ent.filter(function(e){ return e[1]===top; });
+  if(tops.length > 1 && R.tieRound === 0){
+    R.tie = tops.map(function(e){ return e[0]; });
+    R.tieRound = 1; R.phase = "vote"; R.votes = {}; R.deadline = Date.now()+60000;
+    broadcast(); armTimer(); return;
+  }
+  R.phase = "reveal"; R.deadline = 0; R.revealAt = Date.now();
+  R.voteResult = { tally:tally, top: tops.map(function(e){ return e[0]; }), tie: tops.length>1 };
+  broadcast();
+}
+function hostAction(pid, action, payload){
+  if(action === "filter"){ R.filter = payload.cat || "全部"; broadcast(); return null; }
+  if(action === "select"){
+    const s = SCRIPT_LIB.filter(function(x){ return x.id === payload.id; })[0];
+    if(!s) return "没找到这个本";
+    if(R.phase !== "lobby") return "已经开始，不能换本";
+    R.script = s; broadcast(); return null;
+  }
+  if(action === "start") return startGame();
+  if(action === "clue"){ nextClue(); return null; }
+  if(action === "toDiscuss"){ R.phase = "discuss"; R.deadline = Date.now()+(R.script.timing.discuss||180)*1000; broadcast(); armTimer(); return null; }
+  if(action === "toVote"){ R.phase = "vote"; R.votes = {}; R.deadline = Date.now()+60000; broadcast(); armTimer(); return null; }
+  if(action === "vote"){ return hostVote(pid, payload.target); }
+  if(action === "readDone"){ R.players.forEach(function(p){ if(p.pid===pid) p.readDone = true; }); broadcast(); return null; }
+  if(action === "readout"){
+    const role = roleOf(payload.pid);
+    if(!role) return "找不到这个人的角色";
+    R.readout = { name: role.name, text: role.segs[0] };
+    broadcast();
+    setTimeout(function(){ R.readout = null; broadcast(); }, 25000);
+    return null;
+  }
+  if(action === "again"){ R.phase="lobby"; R.script=null; R.assigned={}; R.clues=[]; R.votes={}; clearTimeout(R.t); broadcast(); return null; }
+  return null;
+}
+function hostVote(pid, target){
+  if(R.phase !== "vote") return "现在不是投票阶段";
+  if(target === pid) return "不能投自己";
+  if(R.tie && R.tieRound === 1 && R.tie.indexOf(target) < 0) return "加时只能投平票的人";
+  R.votes[pid] = target;
+  broadcast();
+  const aliveN = R.players.length;
+  if(Object.keys(R.votes).length >= aliveN){ clearTimeout(R.t); R.t = setTimeout(finishVote, 500); }
+  return null;
+}
+
+function viewFor(pid){
+  const role = roleOf(pid);
+  const killerName = R.script ? R.script.truth.killer : null;
+  const base = {
+    code:R.code, phase:R.phase, filter:R.filter,
+    script: R.script ? metaOf(R.script) : null,
+    lib: SCRIPT_LIB.map(metaOf),          // 只下发元数据
+    players: R.players.map(function(p){ return { pid:p.pid, name:p.name, readDone:!!p.readDone }; }),
+    you: byPid(pid) ? { pid:pid, name:byPid(pid).name,
+      isHost:(R.players[0] && R.players[0].pid===pid) } : null,
+    clues: R.clues, clueAt: R.clueIdx,
+    clueTotal: R.script ? (R.phase === "clue1" ? R.script.clues1.length : R.script.clues2.length) : 0,
+    myRole: role ? { name:role.name, tag:role.tag, outfit:role.outfit,
+                     segs:role.segs, secret:role.secret, goal:role.goal } : null,
+    deadline: R.deadline, serverNow: Date.now(),
+    readout: R.readout, votesCount: Object.keys(R.votes).length,
+    myVote: R.votes[pid] || null,
+    myTarget: null
+  };
+  if(R.phase === "reveal" && R.script){
+    base.truth = {
+      killer: killerName,
+      label: R.script.truth.verdictLabel || "凶手",
+      timeline: R.script.truth.timeline,
+      explain: R.script.truth.explain,
+      redHerrings: R.script.truth.redHerrings,
+      result: R.voteResult,
+      secrets: R.script.roles.map(function(r){
+        const p = R.players.filter(function(pp){ return R.assigned[pp.pid] === r.id; })[0];
+        return { name:r.name, player: p ? p.name : "—", secret:r.secret };
+      })
+    };
+  }
+  return base;
+}
+function broadcast(){
+  if(!S.isHost) return;
+  R.players.forEach(function(p){
+    S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: viewFor(p.pid) });
+  });
+  S.state = viewFor(S.pid); S.lastStateAt = Date.now();
+  render();
+}
+
+/* ===== 网络 ===== */
+function connectNet(){
+  S.mq = new MiniMqtt(onMsg, function(st){
+    S.net = st; try{ document.title = "C|" + st; }catch(e){}
+    if(st === "ok") onReady();
+    render();
+  });
+  S.mq.connect();
+}
+function onReady(){
+  if(!S.code || !S.pid) return;
+  S.mq.subscribe(ph(S.code)+"/p/"+S.pid);
+  S.mq.subscribe(ph(S.code)+"/h");
+  S.mq.subscribe(ph(S.code)+"/host");
+  S.mq.subscribe(ph(S.code)+"/a");
+  beat(); if(S.hb) clearInterval(S.hb); S.hb = setInterval(beat, 2000);
+  startClaim(); startHeal(); requestJoin();
+}
+function beat(){ if(S.mq && S.code) S.mq.publish(ph(S.code)+"/h",
+  { type:"hello", pid:S.pid, name:S.name, isHost:!!S.isHost, ts:Date.now() }); }
+function requestJoin(){ if(S.mq && S.mq.connected) S.mq.publish(ph(S.code)+"/a",
+  { type:"join", pid:S.pid, name:S.name }); }
+function startClaim(){
+  if(S.claimTimer) return;
+  S.claimTimer = setInterval(function(){
+    if(S.isHost || S.hostSeen) return;
+    if(Date.now() - S.enterAt > 16000) claimHost();
+  }, 500);
+}
+function claimHost(){
+  if(S.isHost) return;
+  S.isHost = true; R.code = S.code;
+  R.players = [{ pid:S.pid, name:S.name }];
+  S.mq.publish(ph(S.code)+"/host", { type:"host", pid:S.pid, name:S.name, enterAt:S.enterAt, ts:Date.now() }, true);
+  broadcast();
+}
+function startHeal(){
+  if(S.healTimer) return;
+  S.healTimer = setInterval(function(){
+    if(S.isHost || !S.mq || !S.mq.connected) return;
+    if(!S.state || Date.now() - S.lastStateAt > 8000){
+      S.mq.publish(ph(S.code)+"/a", { type:"sync", pid:S.pid });
+    }
+  }, 3000);
+}
+function onMsg(topic, msg){
+  if(!msg || !msg.type) return;
+  if(topic === ph(S.code)+"/h" && msg.type === "hello"){
+    if(msg.pid !== S.pid && msg.isHost){ S.hostSeen = true; S.hostPid = msg.pid; }
+    return;
+  }
+  if(topic === ph(S.code)+"/host" && msg.type === "host"){
+    S.hostSeen = true; S.hostPid = msg.pid;
+    if(msg.pid !== S.pid && S.isHost){
+      const iYield = (S.enterAt > (msg.enterAt||0)) || (S.enterAt === (msg.enterAt||0) && S.pid > msg.pid);
+      if(iYield){ S.isHost = false; R.players = []; requestJoin(); render(); }
+    }
+    return;
+  }
+  if(S.isHost && topic === ph(S.code)+"/a"){
+    if(msg.type === "join"){
+      const exist = byPid(msg.pid);
+      if(!exist && R.players.length < 8) R.players.push({ pid:msg.pid, name:msg.name, readDone:false });
+      broadcast(); return;
+    }
+    if(msg.type === "sync"){ broadcast(); return; }
+    if(msg.type === "action"){
+      const err = hostAction(msg.pid, msg.action, msg.payload||{});
+      broadcast();
+      if(err) S.mq.publish(ph(S.code)+"/p/"+msg.pid, { type:"err", text:err });
+      return;
+    }
+    return;
+  }
+  if(topic === ph(S.code)+"/p/"+S.pid){
+    if(msg.type === "state"){ S.state = msg.state; S.lastStateAt = Date.now(); render(); }
+    if(msg.type === "err"){ S.err = msg.text; render(); setTimeout(function(){ S.err=""; render(); }, 2500); }
+  }
+}
+function act(a, p){
+  S.err = "";
+  if(S.isHost){ const e = hostAction(S.pid, a, p||{}); if(e){ S.err = e; render(); } return; }
+  if(S.mq) S.mq.publish(ph(S.code)+"/a", { type:"action", pid:S.pid, action:a, payload:p||{} });
+}
+
+/* ===== 界面 ===== */
+function render(){
+  const nc = S.net === "ok" ? "on" : (S.net ? "off" : "");
+  const nt = S.net === "ok" ? "已连接" : (S.net ? "断开重连中" : "连接中");
+  if(S.screen === "join"){ el("view").innerHTML = viewJoin(nc, nt); return; }
+  const st = S.state;
+  if(!st){
+    const w = Math.floor((Date.now() - (S.enterAt||Date.now()))/1000);
+    let h = "<h1>正在进入…</h1><div class=\"sub\">房间码 " + esc(S.code) + "</div>";
+    if(w > 8) h += "<div class=\"card\"><div class=\"big\" style=\"color:var(--gold)\">没找到这个房间</div>" +
+      "<div class=\"hint\">检查房间码，或房主是否还在。程序每 2 秒自动重试。</div>" +
+      "<button class=\"btn ghost small\" onclick=\"location.reload()\">重新进入</button></div>";
+    el("view").innerHTML = h; return;
+  }
+  let h = "<div class=\"sub\"><span class=\"dot " + nc + "\"></span>" + nt +
+    " · 房间 " + esc(st.code) + "</div>";
+  const ph2 = st.phase;
+  if(ph2 === "lobby") h += viewLobby(st);
+  else if(ph2 === "read") h += viewRead(st);
+  else if(ph2 === "clue1" || ph2 === "clue2") h += viewClues(st);
+  else if(ph2 === "discuss") h += viewDiscuss(st);
+  else if(ph2 === "vote") h += viewVote(st);
+  else if(ph2 === "reveal") h += viewReveal(st);
+  if(st.readout) h += "<div class=\"card\"><div class=\"kicker\">房主代读 · " + esc(st.readout.name) +
+    "</div><div class=\"seg\">" + esc(st.readout.text) + "</div></div>";
+  if(S.err) h += "<div class=\"warn\">" + esc(S.err) + "</div>";
+  el("view").innerHTML = h;
+}
+
+function viewJoin(nc, nt){
+  return "<h1>一案三分钟</h1>" +
+    "<div class=\"sub\"><span class=\"dot " + nc + "\"></span>" + nt + "<br>每个人一张只有自己看得到的角色卡</div>" +
+    "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">房间码</div>" +
+    "<input id=\"code\" placeholder=\"4 位数字，比如 5210\" maxlength=\"6\" inputmode=\"numeric\" value=\"" +
+      esc(localStorage.getItem("cs_last")||"") + "\">" +
+    "<div style=\"font-size:13px;color:var(--dim);margin-top:12px\">你的名字</div>" +
+    "<input id=\"name\" placeholder=\"小王\" maxlength=\"8\">" +
+    "<button class=\"btn\" onclick=\"joinRoom()\">进入</button>" +
+    (S.err ? "<div class=\"warn\">" + esc(S.err) + "</div>" : "") + "</div>" +
+    "<div class=\"card\" style=\"font-size:12.5px;color:var(--dim);line-height:1.9\">" +
+    "<b style=\"color:var(--txt)\">玩法</b><br>1. 进同一个房间，先进的是房主<br>" +
+    "2. 房主挑一个本，点开始，系统给每人发一张角色卡<br>" +
+    "3. 各自读卡，然后线索一条条公开<br>4. 讨论，投票指认凶手<br>5. 公布真相</div>";
+}
+
+function viewLobby(st){
+  let h = "<div class=\"card\"><div class=\"kicker\">房间码</div><div class=\"code\">" + esc(st.code) + "</div>" +
+    "<div class=\"plist\" style=\"margin-top:10px\">";
+  st.players.forEach(function(p, i){
+    h += "<div class=\"p\"><span style=\"flex:1\">" + esc(p.name) +
+      ((st.you && p.pid === st.you.pid) ? "（你）" : "") + "</span><span>" + (i===0?"房主":"") + "</span></div>";
+  });
+  h += "</div><div class=\"hint\">已进入 " + st.players.length + " 人</div></div>";
+
+  if(!(st.you && st.you.isHost)){
+    h += "<div class=\"card\"><div class=\"big\">" +
+      (st.script ? "房主选了《" + esc(st.script.title) + "》· 等开始" : "等房主选本") +
+      "</div></div>";
+    return h;
+  }
+
+  h += "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">分类</div><div class=\"chips\">";
+  CATS.forEach(function(c){
+    h += "<div class=\"chip " + (st.filter===c?"on":"") + "\" onclick=\"act('filter',{cat:'" + c + "'})\">" + c + "</div>";
+  });
+  h += "</div>";
+  st.lib.filter(function(m){ return st.filter === "全部" || m.cat === st.filter; }).forEach(function(m){
+    const selected = st.script && st.script.id === m.id;
+    const enough = st.players.length === m.players;
+    h += "<div class=\"scard " + (selected?"on":"") + "\">" +
+      "<div class=\"t\">" + m.cover + " " + esc(m.title) + "</div>" +
+      "<div class=\"m\">" + esc(m.cat) + " · " + esc(m.level) + " · " + m.minutes + " 分钟 · 要 " + m.players + " 人" +
+      (enough ? "" : "（现在 " + st.players.length + " 人）") + "</div>" +
+      "<div class=\"b\">" + esc(m.brief) + "</div>" +
+      "<div class=\"m\">角色：" + esc(m.roleNames.join("、")) + "</div>" +
+      "<button class=\"btn ghost small\" " + (enough?"":"disabled") + " onclick=\"act('select',{id:'" + m.id + "'})\">" +
+      (selected ? "已选这个本" : "选这个本") + "</button></div>";
+  });
+  h += "</div>";
+
+  if(st.script){
+    h += "<button class=\"btn\" onclick=\"act('start')\">开始《" + esc(st.script.title) + "》</button>";
+    h += "<div class=\"hint\">人数要对上才能开；开本后身份自动分发</div>";
+    h += "<div class=\"warn\">房主这台手机不要给别人看</div>";
+  }
+  return h;
+}
+
+function viewRead(st){
+  const r = st.myRole;
+  if(!r) return "<div class=\"card\"><div class=\"big\">正在发牌…</div></div>";
+  const pages = r.segs.length + 1;          // 最后一段是秘密 + 任务
+  const p = Math.min(S.page, pages-1);
+  const left = Math.max(0, Math.ceil(((st.deadline||0) - (st.serverNow||0))/1000));
+  let h = "<div class=\"card\"><div class=\"pager\"><span>你的角色 · " + esc(r.tag) + "</span>" +
+    "<span>第 " + (p+1) + " / " + pages + " 段</span></div>";
+  if(p < r.segs.length){
+    h += "<div class=\"seg\">" + esc(r.segs[p]) + "</div>";
+  } else {
+    h += "<div class=\"seg\"><b style=\"color:var(--gold)\">只有你知道</b><br>" + esc(r.secret) +
+      "<br><br><b style=\"color:var(--gold)\">你的目标</b><br>" + esc(r.goal) + "</div>";
+  }
+  h += "<div class=\"pager\" style=\"margin-top:14px\"><span>" + esc(r.name) + "</span><span>" + esc(r.outfit||"") + "</span></div>";
+  h += "</div>";
+  h += "<div class=\"row\">" +
+    "<button class=\"btn ghost\" " + (p===0?"disabled":"") + " onclick=\"pageMove(-1)\">上一段</button>" +
+    "<button class=\"btn\" " + (p>=pages-1?"disabled":"") + " onclick=\"pageMove(1)\">下一段</button></div>";
+  h += "<div class=\"timer\" style=\"margin-top:10px\">" + left + " 秒</div>";
+  const me = st.players.filter(function(x){ return st.you && x.pid === st.you.pid; })[0];
+  if(me && !me.readDone) h += "<button class=\"btn ghost small\" onclick=\"act('readDone')\">我读完了</button>";
+  else h += "<div class=\"hint\">已读，等其他人</div>";
+  if(st.you && st.you.isHost) h += "<button class=\"btn ghost small\" onclick=\"act('clue')\">读完，开始公开线索</button>";
+  return h;
+}
+
+function viewClues(st){
+  const total = st.clueTotal || 0;
+  let h = "<div class=\"kicker\">" + (st.phase === "clue1" ? "公开线索" : "证词") +
+    " · " + st.clues.length + " / " + total + "</div>";
+  st.clues.slice().reverse().forEach(function(c){
+    h += "<div class=\"clue\">" + esc(c.text) + (c.by ? "<span class=\"by\">—— 来自 " + esc(c.by) + " 的证词</span>" : "") + "</div>";
+  });
+  if(!st.clues.length) h += "<div class=\"card\"><div class=\"big\">等房主公开第一条线索</div></div>";
+  if(st.you && st.you.isHost){
+    h += "<button class=\"btn\" onclick=\"act('clue')\">" +
+      (st.clues.length >= total ? (st.phase === "clue1" ? "进入证词阶段" : "线索发完，进入讨论") : "下一条线索") + "</button>";
+  } else {
+    h += "<div class=\"hint\">房主会一条一条放出来</div>";
+  }
+  return h;
+}
+
+function viewDiscuss(st){
+  const left = Math.max(0, Math.ceil(((st.deadline||0) - (st.serverNow||0))/1000));
+  let h = "<div class=\"timer\">" + left + " 秒</div>";
+  h += "<div class=\"card\"><div class=\"kicker\">已公开的线索</div>";
+  st.clues.forEach(function(c){
+    h += "<div class=\"clue\">" + esc(c.text) + (c.by ? "<span class=\"by\">—— " + esc(c.by) + "</span>" : "") + "</div>";
+  });
+  h += "</div>";
+  if(st.you && st.you.isHost) h += "<button class=\"btn\" onclick=\"act('toVote')\">结束讨论，开始投票</button>";
+  return h;
+}
+
+function viewVote(st){
+  const left = Math.max(0, Math.ceil(((st.deadline||0) - (st.serverNow||0))/1000));
+  let h = "<div class=\"timer\">" + left + " 秒</div>";
+  h += "<div class=\"card\"><div class=\"big\">" + (st.voteRound === 1 ? "加时：只能投平票的人" : "投出你认为的凶手") + "</div>";
+  h += "<div class=\"hint\">已投 " + st.votesCount + " / " + st.players.length + "</div>";
+  st.players.forEach(function(p){
+    const self = st.you && p.pid === st.you.pid;
+    h += "<button class=\"btn ghost small\" " + (self || st.myVote ? "disabled" : "") +
+      " onclick=\"act('vote',{target:'" + p.pid + "'})\">" + esc(p.name) + (self ? "（自己）" : "") +
+      (st.myVote === p.pid ? " ✓" : "") + "</button>";
+  });
+  h += "</div>";
+  return h;
+}
+
+function viewReveal(st){
+  const t = st.truth;
+  if(!t) return "<div class=\"card\"><div class=\"big\">统计中…</div></div>";
+  let h = "<div class=\"card\"><div class=\"kicker\">票数</div>";
+  const tally = t.result ? t.result.tally : {};
+  st.players.forEach(function(p){
+    h += "<div class=\"p\"><span style=\"flex:1\">" + esc(p.name) + "</span><span>" + (tally[p.pid] || 0) + " 票</span></div>";
+  });
+  h += "<div class=\"hint\">" + (t.result && t.result.tie ? "平票" : "") + "</div></div>";
+
+  h += "<div class=\"card\"><div class=\"kicker\">" + esc(t.label) + "</div>" +
+    "<div class=\"huge\">" + esc(t.killer) + "</div></div>";
+
+  h += "<div class=\"card\"><div class=\"kicker\">真相时间线</div>";
+  t.timeline.forEach(function(x){ h += "<div class=\"tl\">" + esc(x) + "</div>"; });
+  h += "</div>";
+
+  h += "<div class=\"card\"><div class=\"kicker\">为什么是他</div>";
+  t.explain.forEach(function(x){ h += "<div class=\"tl\">" + esc(x) + "</div>"; });
+  h += "</div>";
+
+  h += "<div class=\"card\"><div class=\"kicker\">这些是误导</div>";
+  t.redHerrings.forEach(function(r){ h += "<div class=\"rh\"><b>" + esc(r.who) + "</b>：" + esc(r.why) + "</div>"; });
+  h += "</div>";
+
+  h += "<div class=\"card\"><div class=\"kicker\">每个人的秘密</div>";
+  t.secrets.forEach(function(s){
+    h += "<div class=\"rh\"><b>" + esc(s.name) + "</b>（" + esc(s.player) + "）：" + esc(s.secret) + "</div>";
+  });
+  h += "</div>";
+
+  if(st.you && st.you.isHost) h += "<button class=\"btn\" onclick=\"act('again')\">回大厅，换一个本</button>";
+  return h;
+}
+
+function pageMove(d){
+  S.page = Math.max(0, S.page + d);
+  render();
+  try{ window.scrollTo({top:0, behavior:"smooth"}); }catch(e){}
+}
+
+/* ===== 启动 ===== */
+function joinRoom(){
+  const code = ((el("code") && el("code").value) || "").trim();
+  const name = ((el("name") && el("name").value) || "").trim();
+  if(code.length < 2){ S.err = "房间码至少 2 位"; render(); return; }
+  if(!name){ S.err = "填个名字"; render(); return; }
+  try{ localStorage.setItem("cs_last", code); }catch(e){}
+  S.code = code; S.name = name;
+  S.pid = "c" + Math.random().toString(36).slice(2,9);
+  S.enterAt = Date.now(); S.screen = "game";
+  if(!S.mq) connectNet(); else onReady();
+  render();
+}
+
+(function boot(){
+  try{
+    const q = new URLSearchParams(location.search);
+    if(q.get("auto")){
+      S.code = q.get("code") || "0000";
+      S.name = q.get("name") || "测试";
+      S.pid = q.get("pid") || ("c" + Math.random().toString(36).slice(2,9));
+      S.enterAt = Date.now(); S.screen = "game";
+      connectNet();
+      return;
+    }
+    render();
+  }catch(e){ document.title = "BOOTERR|" + e.message; }
+})();
+
+setInterval(function(){ if(S.screen === "game") render(); }, 1000);
+</script>
+</body>
+</html>
