@@ -254,23 +254,62 @@ document.addEventListener("click", unlockAudio, {once:true});
 /* ============ 房主端逻辑 ============ */
 const R = { code:null, phase:"lobby", players:[], order:[], qi:-1, questions:[],
   scores:{}, buzzed:null, buzzAt:0, lockUntil:0, judged:null, lastCorrect:null,
-  deadline:0, t:null, total:10, scoring:"plus1" };
+  deadline:0, t:null, total:10, scoring:"plus1",
+  streak:{}, lastGain:0, opts:{ streak:true }, bankMode:"mix" };
+
+/* ---- 自定义题库 ---- */
+const QBANK = { custom:[], skipped:[] };
+function loadCustom(){
+  try{
+    const raw = JSON.parse(localStorage.getItem("custom_questions_v1") || "{}");
+    QBANK.custom = Array.isArray(raw.quiz) ? raw.quiz : [];
+    R.bankMode = raw.quizMode === "custom" ? "custom" : "mix";
+  }catch(e){ QBANK.custom = []; }
+}
+function saveCustom(text){
+  const p = parseQuizBank(text);
+  QBANK.custom = p.items; QBANK.skipped = p.skipped;
+  try{
+    const raw = JSON.parse(localStorage.getItem("custom_questions_v1") || "{}");
+    raw.quiz = p.items;
+    localStorage.setItem("custom_questions_v1", JSON.stringify(raw));
+  }catch(e){}
+  return p;
+}
+/* 一行：题干|A|B|C|D|正确选项序号(1-4) */
+function parseQuizBank(text){
+  const items = [], skipped = [];
+  String(text||"").replace(/\r/g, "").split("\n").forEach(function(line, idx){
+    const raw = line.trim();
+    if(!raw) return;
+    const f = raw.split("|").map(function(x){ return x.trim(); });
+    const ok = f.length === 6 && f[0] && f[1] && f[2] && f[3] && f[4] &&
+      /^[1-4]$/.test(f[5]);
+    if(!ok){ skipped.push(idx+1); return; }
+    items.push([f[0], [f[1],f[2],f[3],f[4]], parseInt(f[5],10) - 1]);
+  });
+  return { items:items, skipped:skipped };
+}
+function buildQuestionList(){
+  if(R.bankMode === "custom") return shuffleQuestions(QBANK.custom);
+  return shuffleQuestions(QBANK.custom.concat(QUESTIONS));
+}
 
 function aliveList(){ return R.players; }
 function byPid(pid){ return R.players.filter(function(p){ return p.pid===pid; })[0]; }
 
-function shuffleQuestions(){
-  const a = QUESTIONS.slice();
+function shuffleQuestions(src){
+  const a = (src || QUESTIONS).slice();
   for(let i=a.length-1;i>0;i--){ const j = rnd(i+1); const t=a[i]; a[i]=a[j]; a[j]=t; }
   return a;
 }
 
 function startGame(){
   if(R.players.length < 2) return "至少要 2 个人";
-  R.questions = shuffleQuestions().slice(0, R.total);
+  R.questions = buildQuestionList().slice(0, R.total);
   R.qi = -1; R.phase = "lobby";
-  R.scores = {};
-  R.players.forEach(function(p){ R.scores[p.pid] = 0; });
+  R.scores = {}; R.streak = {};
+  R.players.forEach(function(p){ R.scores[p.pid] = 0; R.streak[p.pid] = 0; });
   R.phase = "question";
   nextQuestion();
   return null;
@@ -308,8 +347,18 @@ function hostBuzz(pid){
 function hostJudge(correct, note){
   clearTimeout(R.t);
   const pid = R.buzzed;
+  R.streak = R.streak || {};
+  R.lastGain = 0;
   if(pid && R.scores[pid] !== undefined){
-    R.scores[pid] += correct ? 1 : -1;
+    if(correct){
+      R.streak[pid] = (R.streak[pid] || 0) + 1;
+      const gain = R.opts.streak ? (1 + Math.min(R.streak[pid]-1, 2)) : 1;
+      R.scores[pid] += gain;
+      R.lastGain = gain;
+    } else {
+      R.streak[pid] = 0;
+      R.scores[pid] -= 1;
+    }
   }
   R.judged = { pid: pid, correct: !!correct, note: note || "" };
   R.lastCorrect = correct;
@@ -345,16 +394,38 @@ function viewFor(pid){
     q: q ? { text: q[0], opts: q[1] } : null,     // 答案不下发
     buzzed: R.buzzed, buzzedName: R.buzzed && byPid(R.buzzed) ? byPid(R.buzzed).name : "",
     judged: R.judged, board: board,
+    streak: R.streak || {}, lastGain: R.lastGain || 0, opts: R.opts,
+    bankMode: R.bankMode || "mix", customCount: parseQuizBank(QBANK.custom).items.length,
     deadline: R.deadline, serverNow: Date.now(),
     total: R.total
   };
 }
-function broadcast(){
+/* ---- 广播节流：内容没变就不发，每 5 秒强制全量校准 ---- */
+const BCAST = { last:{}, lastFull:0, sent:0, skipped:0, total:0 };
+function stateKey(st){
+  // serverNow / deadline 是会秒变的时间戳，不能进哈希，否则等于没节流
+  const c = JSON.parse(JSON.stringify(st));
+  delete c.serverNow;
+  if(c.deadline) c.deadline = Math.round(c.deadline / 1000) * 1000;
+  return JSON.stringify(c);
+}
+function broadcast(force){
   if(!S.isHost) return;
   try{ autoAdvance(); }catch(e){}
+  const t = Date.now();
+  const full = !!force || (t - BCAST.lastFull > 5000);
   R.players.forEach(function(p){
-    S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: viewFor(p.pid) });
+    const st = viewFor(p.pid);
+    const key = stateKey(st);
+    BCAST.total++;
+    if(full || BCAST.last[p.pid] !== key){
+      S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: st });
+      BCAST.last[p.pid] = key; BCAST.sent++;
+    } else {
+      BCAST.skipped++;
+    }
   });
+  if(full) BCAST.lastFull = t;
   S.state = viewFor(S.pid); S.lastStateAt = Date.now();
   render();
 }
@@ -474,6 +545,16 @@ function hostAction(pid, action, payload){
   if(action === "answer"){ return hostAnswer(pid, payload.choice); }
   if(action === "judge"){ hostJudge(!!payload.correct, payload.note); return null; }
   if(action === "total"){ R.total = payload.n || 10; broadcast(); return null; }
+  if(action === "toggleStreak"){ R.opts.streak = !R.opts.streak; broadcast(); return null; }
+  if(action === "bankMode"){
+    R.bankMode = payload.m === "custom" ? "custom" : "mix";
+    try{
+      const raw = JSON.parse(localStorage.getItem("custom_questions_v1") || "{}");
+      raw.quizMode = R.bankMode;
+      localStorage.setItem("custom_questions_v1", JSON.stringify(raw));
+    }catch(e){}
+    broadcast(); return null;
+  }
   if(action === "again"){
     R.phase = "lobby"; R.qi = -1; R.scores = {};
     R.players.forEach(function(p){ R.scores[p.pid] = 0; });
@@ -520,7 +601,9 @@ function render(){
   }
 
   let h = "<div class=\"sub\"><span class=\"dot " + netCls + "\"></span>" + netTxt +
-          " · 房间 " + esc(st.code) + " · " + esc(st.kicker||"") + "</div>";
+          " · 房间 " + esc(st.code) + " · " + esc(st.kicker||"") +
+          (st.you && st.you.isHost ? (" · 发送 " + BCAST.sent + " / 省 " +
+            (BCAST.total ? Math.round(BCAST.skipped*100/BCAST.total) : 0) + "%") : "") + "</div>";
 
   if(st.phase === "lobby") h += viewLobby(st);
   else if(st.phase === "question") h += viewQuestion(st);
@@ -563,6 +646,22 @@ function viewJoin(netCls, netTxt){
     "</div>";
 }
 
+/* ---- 自定义题目 UI 辅助 ---- */
+let CUSTOM_OPEN = false;
+function CUSTOM_TEXT(){
+  return QBANK.custom.map(function(q){
+    return q[0] + "|" + q[1].join("|") + "|" + (q[2]+1);
+  }).join("\n");
+}
+function toggleCustom(){ CUSTOM_OPEN = !CUSTOM_OPEN; render(); }
+function saveCustomFromUI(){
+  const e = document.getElementById("cq");
+  const p = saveCustom(e ? e.value : "");
+  alert("已保存 " + p.items.length + " 题" +
+    (p.skipped.length ? ("，跳过第 " + p.skipped.join("、") + " 行") : ""));
+  render();
+}
+
 function viewLobby(st){
   let h = "<div class=\"card\">" +
     "<div class=\"kicker\">房间码</div><div class=\"code\">" + esc(st.code) + "</div>" +
@@ -579,6 +678,28 @@ function viewLobby(st){
       + [5,10,15].map(function(n){
           return "<button class=\"btn ghost small\" style=\"display:inline-block;width:32%;margin-right:2%\" onclick=\"act('total',{n:" + n + "})\">" + n + " 题</button>";
         }).join("") + "</div><div class=\"hint\">当前 " + st.total + " 题</div></div>";
+    h += "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">规则</div>" +
+      "<button class=\"btn ghost small\" onclick=\"act('toggleStreak')\">连对加成：" +
+      (st.opts && st.opts.streak ? "开" : "关") + "（第 2 次起 +2/+3）</button></div>";
+
+    h += "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">自定义题目（已存 " +
+      st.customCount + " 题）</div>" +
+      "<button class=\"btn ghost small\" onclick=\"toggleCustom()\">" +
+      (CUSTOM_OPEN ? "收起" : "展开编辑") + "</button>";
+    if(CUSTOM_OPEN){
+      h += "<div class=\"hint\" style=\"text-align:left\">一行一题：题干|A|B|C|D|正确序号(1-4)</div>" +
+        "<textarea id=\"cq\" rows=\"6\" style=\"width:100%;padding:10px;border-radius:10px;" +
+        "border:1px solid var(--line);background:var(--card2);color:var(--txt);font-size:13px;" +
+        "font-family:ui-monospace,Menlo,monospace;margin-top:8px\">" + esc(CUSTOM_TEXT()) + "</textarea>" +
+        "<button class=\"btn small\" onclick=\"saveCustomFromUI()\">保存题目</button>" +
+        (QBANK.skipped.length ? "<div class=\"warn\">第 " + QBANK.skipped.join("、") +
+          " 行格式不对，已跳过</div>" : "");
+    }
+    h += "<div style=\"margin-top:10px\"><button class=\"btn ghost small\" onclick=\"act('bankMode',{m:'mix'})\">" +
+      ((st.bankMode||"mix")==="mix" ? "✓ " : "") + "内置+自定义</button>" +
+      "<button class=\"btn ghost small\" onclick=\"act('bankMode',{m:'custom'})\">" +
+      ((st.bankMode)==="custom" ? "✓ " : "") + "只用自定义</button></div></div>";
+
     h += "<button class=\"btn\" onclick=\"act('start')\">开始（" + st.total + " 题）</button>";
     h += "<div class=\"hint\">至少 2 人，最多 8 人</div>";
   } else {
@@ -631,7 +752,7 @@ function viewJudge(st){
   const j = st.judged || {};
   let h = "<div class=\"card\"><div class=\"big\">" + esc(st.q ? st.q.text : "") + "</div>" +
     "<div class=\"big\" style=\"margin-top:10px;color:" + (j.correct ? "var(--ok)" : "var(--red)") + "\">" +
-    esc(j.correct ? "答对了 +1" : "答错了 −1") + "</div>" +
+    esc(j.correct ? ("答对了 +" + (st.lastGain || 1) + ((st.lastGain || 1) > 1 ? "（连对）" : "")) : "答错了 −1") + "</div>" +
     "<div class=\"hint\">" + esc(j.note || "") + "</div></div>";
   if(st.you && st.you.isHost && st.q && !st.q.opts){
     h += "<div class=\"card\"><div class=\"hint\">口头题由你判定</div></div>";
@@ -654,7 +775,9 @@ function viewOver(st){
 function viewBoard(st){
   let h = "<div class=\"card\"><div style=\"font-size:12px;color:var(--dim);margin-bottom:8px\">计分板</div>";
   (st.board||[]).forEach(function(p){
-    h += "<div class=\"score\"><span class=\"nm\">" + esc(p.name) + "</span><span class=\"pt\">" + p.score + "</span></div>";
+    const sk = (st.streak && st.streak[p.pid]) || 0;
+    h += "<div class=\"score\"><span class=\"nm\">" + esc(p.name) +
+      (sk >= 2 ? " 🔥" + sk : "") + "</span><span class=\"pt\">" + p.score + "</span></div>";
   });
   h += "</div>";
   return h;
@@ -683,6 +806,7 @@ function joinRoom(){
   render();
 }
 
+loadCustom();
 (function boot(){
   try{
   const q = new URLSearchParams(location.search);
@@ -702,6 +826,39 @@ function joinRoom(){
 setInterval(function(){
   if(S.screen === "game") render();
 }, 1000);
+
+/* 自测：?selftest=1 验证解析与连对计分 */
+if(/selftest=1/.test(location.search)){
+  setTimeout(function(){
+    try{
+      const out = [];
+      const p = parseQuizBank("题目一|A|B|C|D|2\n\n坏行|只有两个|选项\n题目二|甲|乙|丙|丁|4");
+      out.push("items=" + p.items.length);
+      out.push("skipped=" + p.skipped.join(","));
+      R.players = [{pid:"a", name:"A"}];
+      R.scores = {a:0}; R.streak = {a:0}; R.buzzed = "a"; R.opts.streak = true;
+      const gains = [];
+      for(let i=0;i<4;i++){ hostJudge(true, ""); gains.push(R.lastGain); }
+      out.push("gains=" + gains.join(","));
+      hostJudge(false, "");
+      out.push("score=" + R.scores.a);
+      out.push("streakAfterWrong=" + R.streak.a);
+      // 节流验证：状态不变时连发 10 次，看实际发出多少
+      try{
+        S.isHost = true;
+        S.mq = { publish:function(){}, connected:true };
+        R.players = [{pid:"a",name:"A"},{pid:"b",name:"B"}];
+        R.phase = "question"; R.streak = {}; R.scores = {a:1,b:0};
+        broadcast();
+        const s0 = BCAST.sent, k0 = BCAST.skipped;
+        for(let i=0;i<10;i++) broadcast();
+        out.push("sent10=" + (BCAST.sent - s0) + " skipped=" + (BCAST.skipped - k0));
+      }catch(e){ out.push("throttleErr=" + e.message); }
+      document.title = "QT|" + out.join("|");
+      var d=document.createElement("div"); d.id="selftest-out"; d.textContent="QT|" + out.join("|"); document.body.appendChild(d);
+    }catch(e){ document.title = "QTERR|" + e.message; var d=document.createElement("div"); d.id="selftest-out"; d.textContent="QTERR|"+e.message; document.body.appendChild(d); }
+  }, 400);
+}
 </script>
 </body>
 </html>
