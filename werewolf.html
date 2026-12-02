@@ -234,7 +234,7 @@ function resolveVote(){
   const out = tops[0][0], p = byPid(out);
   ROOM.afterVote = true;
   if(p){ p.alive=false; ROOM.lynch=out;
-    log(p.name+" 被投出局，身份是「"+ROLES[p.role].name+"」。"); }
+    log(p.name+" 被投出局。"); }
   ROOM.phase="day_announce";
   const w = checkWin(); if(w) finish(w);
 }
