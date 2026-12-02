@@ -1,5 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+<!-- 选举：readyAt 之后 5 秒，收到他人 join 顺延 2 秒 -->
+
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -449,6 +451,9 @@ function onReady(){
   S.mq.subscribe(ph(S.code)+"/host");
   S.mq.subscribe(ph(S.code)+"/a");
   beat(); if(S.hb) clearInterval(S.hb); S.hb = setInterval(beat, 2000);
+  // 连接 + 订阅都完成了，这才是竞选计时的起点
+  S.readyAt = Date.now();
+  S.claimAfter = 0;
   startClaim(); startHeal(); requestJoin();
 }
 function beat(){ if(S.mq && S.code) S.mq.publish(ph(S.code)+"/h",
@@ -460,7 +465,8 @@ function startClaim(){
   if(S.claimTimer) return;
   S.claimTimer = setInterval(function(){
     if(S.isHost || S.hostSeen) return;
-    if(Date.now() - S.enterAt > 3500) claimHost();
+    if(S.readyAt && Date.now() - S.readyAt > 5000 &&
+       (!S.claimAfter || Date.now() >= S.claimAfter)) claimHost();
   }, 500);
 }
 function claimHost(){
@@ -484,6 +490,10 @@ function startHeal(){
 }
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
+  // 别人先到：把自封时间往后推 2 秒，避免两台同时自封
+  if(msg.pid && msg.pid !== S.pid && (msg.type === "join" || msg.type === "hello")){
+    S.claimAfter = Date.now() + 2000;
+  }
   // 房主还没确立时的 join 先收着（QoS0 会丢，不能指望发一次就到）
   if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
     S.pending = S.pending || {};
