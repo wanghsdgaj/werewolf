@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:,">
+<title>该你了 · 提醒模块</title>
+<style>
+  :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
+    --dim:#8b9bb0;--accent:#e8622c;--gold:#f0b429;--ok:#27ae60;--red:#c0392b;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#1b2735,#0d1117 65%);
+    color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    padding:12px 12px calc(30px + env(safe-area-inset-bottom));min-height:100svh;}
+  h1{font-size:19px;margin:4px 0 2px;text-align:center;letter-spacing:1px;}
+  .sub{text-align:center;color:var(--dim);font-size:12.5px;margin-bottom:12px;line-height:1.6;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;}
+  .btn{display:block;width:100%;min-height:46px;padding:12px;border-radius:12px;border:none;
+    background:var(--accent);color:#fff;font-size:15px;font-weight:600;margin-top:8px;}
+  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);}
+  .btn.small{min-height:40px;padding:8px;font-size:13.5px;}
+  .row{display:flex;gap:8px;flex-wrap:wrap;}
+  .row>*{flex:1;min-width:44%;}
+  .kicker{text-align:center;font-size:12px;color:var(--gold);letter-spacing:2px;margin-bottom:6px;}
+  .big{text-align:center;font-size:17px;line-height:1.7;}
+  .hint{font-size:12px;color:var(--dim);line-height:1.7;margin-top:6px;}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:#9fb0c3;
+    white-space:pre-wrap;line-height:1.7;background:#11161d;border-radius:10px;padding:10px;margin-top:8px;}
+
+  /* ===== 提醒条 ===== */
+  #turnBar{
+    position:fixed;left:0;right:0;bottom:0;min-height:64px;z-index:300;
+    display:flex;align-items:center;justify-content:center;
+    font-size:21px;font-weight:800;letter-spacing:1px;
+    color:#0b0f14;background:#f0b429;
+    transform:translateY(110%);transition:transform .22s cubic-bezier(.2,.8,.2,1);
+    box-shadow:0 -8px 30px rgba(0,0,0,.45);padding:0 18px calc(0px + env(safe-area-inset-bottom));
+    text-align:center;
+  }
+  #turnBar.on{transform:translateY(0);}
+  #turnBar::after{content:"";position:absolute;left:0;right:0;top:6px;height:3px;
+    background:rgba(0,0,0,.18);border-radius:2px;}
+
+  /* ===== 提醒开关 ===== */
+  #alertSwitch{position:fixed;right:10px;top:calc(8px + env(safe-area-inset-top));z-index:320;
+    background:rgba(29,39,51,.94);border:1px solid var(--line);color:var(--txt);
+    border-radius:20px;padding:7px 12px;font-size:12.5px;cursor:pointer;}
+  #alertSwitch.off{color:#ff9b8a;border-color:#8e2a20;}
+</style>
+</head>
+<body>
+
+<button id="alertSwitch">🔔 提醒</button>
+<div id="turnBar"></div>
+
+<h1>该你了 · 提醒模块</h1>
+<div class="sub">只在「上次不需要 → 这次需要」的那一下提醒<br>同一件事只响一次，直到你做完或阶段变了</div>
+
+<div class="card">
+  <div class="kicker">模拟五台手机里的“我”</div>
+  <div class="row">
+    <button class="btn ghost small" onclick="sim('quiz','question',false)">抢答：可以抢</button>
+    <button class="btn ghost small" onclick="sim('quiz','buzzed',true)">抢答：被我抢到</button>
+    <button class="btn ghost small" onclick="sim('quiz','buzzed',false)">抢答：别人抢到</button>
+    <button class="btn ghost small" onclick="sim('match','ask',false)">默契：没提交</button>
+    <button class="btn ghost small" onclick="sim('match','ask',true)">默契：已提交</button>
+    <button class="btn ghost small" onclick="sim('case','read',false)">一案：读本</button>
+    <button class="btn ghost small" onclick="sim('case','vote',false)">一案：该投票</button>
+    <button class="btn ghost small" onclick="sim('case','defense',false)">一案：该说话</button>
+    <button class="btn ghost small" onclick="sim('werewolf','night',false)">狼人杀：轮到你</button>
+    <button class="btn ghost small" onclick="sim('blindfold','ghostTurn',false)">蒙眼：该你抓</button>
+    <button class="btn ghost small" onclick="sim('blindfold','hideTurn',false)">蒙眼：该你躲</button>
+    <button class="btn ghost small" onclick="sim('none',null,false)">都不需要我</button>
+  </div>
+  <div class="hint">点同一个按钮两次，第二次不会提醒——这就是边沿触发 + 同键去重。</div>
+</div>
+
+<div class="card">
+  <div class="kicker">当前判定</div>
+  <div class="big" id="needTxt">—</div>
+  <div class="mono" id="dbg"></div>
+</div>
+
+<div class="card">
+  <div class="kicker">统计</div>
+  <div class="big" id="stat">提醒 0 次</div>
+  <div class="hint">去重命中：<span id="dedup">0</span> 次（该提醒但同一件事已提醒过）</div>
+  <button class="btn ghost small" onclick="resetAll()">重置</button>
+</div>
+
+<script>
+/* ============================================================
+   该你了 · 提醒模块
+   ------------------------------------------------------------
+   · 五台手机同时提醒不会互相干扰：提醒只在本机、只在本机“该动”时才触发，
+     没有任何跨设备广播，也不读别人的状态。
+   · 必须边沿触发：上一次不需要 → 这一次需要，才提醒。
+     状态每 2 秒广播一次，如果每次广播都震，手会麻，用户会直接关震动。
+   ============================================================ */
+
+/* ---------- 开关（振动 / 声音 / 全关） ---------- */
+const ALERT_KEY = "turn_alert_v1";
+const ALERT_MODES = ["all", "silent", "off"];   // 都开 / 只振动不出声 / 全关
+let alertMode = "all";
+try{
+  const saved = localStorage.getItem(ALERT_KEY);
+  if(ALERT_MODES.indexOf(saved) >= 0) alertMode = saved;
+}catch(e){}
+
+function modeLabel(){
+  return alertMode === "all" ? "🔔 提醒" : alertMode === "silent" ? "🔕 仅振动" : "🔇 已关";
+}
+function cycleMode(){
+  const i = ALERT_MODES.indexOf(alertMode);
+  alertMode = ALERT_MODES[(i+1) % ALERT_MODES.length];
+  try{ localStorage.setItem(ALERT_KEY, alertMode); }catch(e){}
+  const el = document.getElementById("alertSwitch");
+  el.textContent = modeLabel();
+  el.className = alertMode === "off" ? "off" : "";
+  if(alertMode !== "off") beep(760, 90);   // 切换时给个确认音
+}
+document.getElementById("alertSwitch").onclick = cycleMode;
+document.getElementById("alertSwitch").textContent = modeLabel();
+document.getElementById("alertSwitch").className = alertMode === "off" ? "off" : "";
+
+/* ---------- 音频（复用已有 AudioContext，不引外部文件） ---------- */
+let AC = null;
+function ensureAudio(){
+  try{
+    const C = window.AudioContext || window.webkitAudioContext;
+    if(!C) return null;
+    if(!AC) AC = new C();
+    if(AC.state === "suspended") AC.resume().catch(function(){});
+    return AC;
+  }catch(e){ return null; }
+}
+document.addEventListener("pointerdown", function(){ ensureAudio(); }, {once:true});
+
+function beep(freq, ms){
+  if(alertMode === "off" || alertMode === "silent") return;
+  const ctx = ensureAudio();
+  if(!ctx || ctx.state !== "running") return;
+  try{
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(freq || 760, ctx.currentTime);
+    g.gain.setValueAtTime(0.18, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (ms||120)/1000);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + (ms||120)/1000);
+  }catch(e){}
+}
+
+/* ---------- 屏幕常亮 ---------- */
+let wakeLock = null;
+function requestWake(){
+  try{
+    if(!navigator.wakeLock || !navigator.wakeLock.request) return;
+    if(wakeLock) return;
+    navigator.wakeLock.request("screen").then(function(w){ wakeLock = w; }).catch(function(){});
+  }catch(e){}
+}
+document.addEventListener("visibilitychange", function(){
+  if(document.visibilityState === "visible"){ wakeLock = null; }
+});
+
+/* ---------- 判定函数 needMe(st) ----------
+   st 期望包含：{ game, phase, you:{pid,name,isHost}, buzzed, myVote, myAnswer,
+                  myRole, votes, deadline, ... }
+   返回 null 或 { key, text, color, }. key 用来去重：key 相同就不再提醒.
+*/
+function needMe(st){
+  if(!st || !st.you) return null;
+  const me = st.you, P = st.phase;
+
+  /* ---------- 抢答器 ---------- */
+  if(st.game === "quiz"){
+    if(P === "question") return { key:"quiz-buzz", text:"可以抢答！", color:"#f0b429" };
+    if(P === "buzzed" && st.buzzed === me.pid)
+      return { key:"quiz-answer-" + (st.qi||0), text:"快答，5 秒", color:"#e8622c" };
+    if(P === "buzzed") return null;                     // 别人抢到了，不提醒
+    if(P === "judge") return null;
+    return null;
+  }
+
+  /* ---------- 默契考验 ---------- */
+  if(st.game === "match"){
+    if((P === "ask" || P === "question") && st.myAnswer === null)
+      return { key:"match-answer-" + (st.qi||0), text:"选一个", color:"#2e86c1" };
+    return null;
+  }
+
+  /* ---------- 一案三分钟 ---------- */
+  if(st.game === "case"){
+    if(P === "read") return { key:"case-read", text:"轮到你读本", color:"#2e86c1" };
+    if(P === "vote" && !st.myVote)
+      return { key:"case-vote", text:"该你投票", color:"#c0392b" };
+    if((P === "reveal2" || P === "defense") && !st.myDefense)
+      return { key:"case-defense", text:"该你说话", color:"#8e44ad" };
+    return null;
+  }
+
+  /* ---------- 狼人杀 ---------- */
+  if(st.game === "werewolf"){
+    const r = me.role;
+    if(P === "night_wolf" && r === "wolf")       return { key:"ww-wolf",  text:"轮到你行动（狼人）", color:"#c0392b" };
+    if(P === "night_seer" && r === "seer")       return { key:"ww-seer",  text:"轮到你行动（查验）", color:"#2e86c1" };
+    if(P === "night_witch" && r === "witch")     return { key:"ww-witch", text:"轮到你行动（女巫）", color:"#8e44ad" };
+    if(P === "day_vote" && !st.myVote)           return { key:"ww-vote",  text:"该你投票", color:"#f0b429" };
+    if(P === "reveal" && me.alive && !me.ready)  return { key:"ww-reveal", text:"轮到你查看身份", color:"#27ae60" };
+    return null;
+  }
+
+  /* ---------- 蒙眼抓人 ---------- */
+  if(st.game === "blindfold"){
+    if(me.isGhost && (P === "run" || P === "playing"))
+      return { key:"bf-ghost", text:"该你抓人了", color:"#c0392b" };
+    if(!me.isGhost && (P === "run" || P === "playing"))
+      return { key:"bf-hide", text:"该你躲好，别出声", color:"#2e86c1" };
+    return null;
+  }
+
+  return null;
+}
+
+/* ---------- 提醒引擎（边沿触发 + 同键去重） ---------- */
+const ALERT = {
+  lastKey: null,        // 上一次需要我做的那件事
+  shownKey: null,       // 已经提醒过的那件（同一件不重复提醒）
+  fired: 0, dedup: 0, barTimer: null
+};
+
+function tick(st){
+  const need = needMe(st);
+  const key = need ? need.key : null;
+
+  // 1) 边沿：上次不需要 → 这次需要
+  const rising = !!key && key !== ALERT.lastKey;
+  ALERT.lastKey = key;
+
+  // 2) 同键去重：同一件事只提醒一次
+  if(!rising) return;
+
+  if(key === ALERT.shownKey){ ALERT.dedup++; syncStat(); return; }
+
+  ALERT.shownKey = key;
+  ALERT.fired++;
+  fire(need);
+  syncStat();
+}
+
+function fire(need){
+  // ① 振动
+  if(alertMode !== "off"){
+    try{ if(navigator.vibrate) navigator.vibrate([60,40,60]); }catch(e){}
+  }
+  // ② 提醒条
+  const bar = document.getElementById("turnBar");
+  bar.textContent = need.text;
+  bar.style.background = need.color || "#f0b429";
+  bar.classList.add("on");
+  clearTimeout(ALERT.barTimer);
+  ALERT.barTimer = setTimeout(hideBar, 1200);
+  // ③ 屏幕常亮
+  requestWake();
+  // ④ 短提示音
+  beep(need.key.indexOf("vote") >= 0 ? 520 : 880, 110);
+}
+
+function hideBar(){
+  clearTimeout(ALERT.barTimer);
+  document.getElementById("turnBar").classList.remove("on");
+}
+// 点一下就消失，不等 1.2 秒
+document.getElementById("turnBar").addEventListener("pointerdown", function(e){
+  e.stopPropagation();
+  hideBar();
+});
+
+function syncStat(){
+  document.getElementById("stat").textContent = "提醒 " + ALERT.fired + " 次";
+  document.getElementById("dedup").textContent = ALERT.dedup;
+}
+
+function resetAll(){
+  ALERT.lastKey = null; ALERT.shownKey = null;
+  ALERT.fired = 0; ALERT.dedup = 0;
+  hideBar(); syncStat();
+  document.getElementById("needTxt").textContent = "—";
+  document.getElementById("dbg").textContent = "";
+}
+
+/* ---------- 演示：模拟任意游戏阶段 ---------- */
+const DEMO = { pid:"me", name:"我" };
+function sim(game, phase, extra){
+  if(game === "none"){
+    tick(null);
+    document.getElementById("needTxt").textContent = "不需要我做任何事";
+    return;
+  }
+  const st = {
+    game: game, phase: phase,
+    you: { pid:DEMO.pid, name:DEMO.name, isHost:false,
+      role: game === "werewolf" ? "wolf" : undefined, alive:true, ready:false,
+      isGhost: game === "blindfold" ? (phase === "ghostTurn") : false },
+    qi: 1,
+    myVote: null, myAnswer: extra ? 0 : null,
+    myDefense: null,
+    buzzed: extra ? DEMO.pid : (phase === "buzzed" ? "other" : null),
+    votes: {}
+  };
+  if(game === "blindfold" && phase === "hideTurn") st.you.isGhost = false;
+
+  tick(st);
+  const n = needMe(st);
+  document.getElementById("needTxt").textContent = n ? n.text : "现在不用你动";
+  document.getElementById("dbg").textContent =
+    "needMe → " + (n ? JSON.stringify(n.key) : "null") +
+    "\nlastKey → " + JSON.stringify(ALERT.lastKey) +
+    "\nshownKey → " + JSON.stringify(ALERT.shownKey);
+  syncStat();
+}
+
+/* ---------- 自测：?selftest=1 跑边沿触发与去重 ---------- */
+if(/selftest=1/.test(location.search)){
+  setTimeout(function(){
+    const out = [];
+    resetAll();
+    const stA = { game:"match", phase:"ask", you:{pid:"me"}, myAnswer:null, qi:1 };
+    const stB = { game:"match", phase:"ask", you:{pid:"me"}, myAnswer:null, qi:1 };
+    const stC = { game:"match", phase:"ask", you:{pid:"me"}, myAnswer:0,  qi:1 };
+    tick(stA); out.push("first=" + ALERT.fired);          // 1
+    tick(stB); out.push("repeat=" + ALERT.fired);          // 仍 1（同键去重）
+    tick(stA); out.push("again=" + ALERT.fired);           // 仍 1
+    tick(stC); out.push("done=" + ALERT.fired);            // 仍 1
+    tick({game:"match", phase:"ask", you:{pid:"me"}, myAnswer:null, qi:2});
+    out.push("nextQ=" + ALERT.fired);                      // 2（新题，新的 key）
+    tick(null); out.push("clear=" + ALERT.lastKey);
+    const d = document.createElement("div");
+    d.id = "selftest-out";
+    d.textContent = "TA|" + out.join("|");
+    document.body.appendChild(d);
+  }, 400);
+}
+</script>
+</body>
+</html>
