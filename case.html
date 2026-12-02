@@ -968,12 +968,73 @@ function viewFor(pid){
 }
 function broadcast(){
   if(!S.isHost) return;
+  if(R.phase === "reveal") recordPlay();
   R.players.forEach(function(p){
     S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: viewFor(p.pid) });
   });
   S.state = viewFor(S.pid); S.lastStateAt = Date.now(); S.offs = 0;
   render();
 }
+
+
+/* ===== 本机记录（每台手机各存各的，不做同步） ===== */
+function lsGet(k, def){
+  try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; }
+  catch(e){ return def; }
+}
+function lsSet(k, val){
+  try{ localStorage.setItem(k, JSON.stringify(val)); return true; }
+  catch(e){ return false; }   // 无痕模式 / 禁用存储：静默跳过
+}
+function histAll(){ return lsGet("play_history_v1", {}) || {}; }
+function histOf(id){ return histAll()[id] || null; }
+
+function recordPlay(){
+  if(!S.isHost || R.recorded || !R.script) return;
+  R.recorded = true;
+  try{
+    const T = SECRET.truthFor(R.script) || {};
+    const killer = T.killer || "";
+    let res = "无人指认";
+    const tops = (R.voteResult && R.voteResult.tops) || [];
+    if(tops.length === 1){
+      const topP = R.players.filter(function(p){ return p.pid === tops[0]; })[0];
+      res = (topP && topP.name === killer) ? "投对" : "投错";
+    } else if(tops.length > 1) res = "平票";
+
+    const h = histAll();
+    const cur = h[R.script.id] || { plays:0 };
+    h[R.script.id] = {
+      plays:(cur.plays||0) + 1,
+      lastAt: Date.now(),
+      lastKiller: killer,
+      lastPlayers: R.players.map(function(p){ return p.name; }),
+      lastResult: res
+    };
+    lsSet("play_history_v1", h);
+
+    const g = lsGet("game_stats", {}) || {};
+    const cg = g["case"] || { plays:0 };
+    g["case"] = { plays:(cg.plays||0) + 1, lastAt: Date.now(),
+      lastText: "《" + R.script.title + "》" + res };
+    lsSet("game_stats", g);
+  }catch(e){}   // 绝不影响结算
+}
+function clearHistory(){
+  try{
+    if(!confirm("清空这台手机上的全部记录？其它手机不受影响。")) return;
+    if(!confirm("再确认一次：清空后不可恢复。")) return;
+    localStorage.removeItem("play_history_v1");
+    const g = lsGet("game_stats", {}) || {};
+    delete g["case"];
+    lsSet("game_stats", g);
+    R.recorded = false;
+    render();
+    alert("已清空本机记录");
+  }catch(e){}
+}
+/* 难度排序用 */
+function lvOrder(lv){ return lv === "简单" ? 0 : lv === "中等" ? 1 : 2; }
 
 /* ===== 网络 ===== */
 function connectNet(){
@@ -1226,6 +1287,9 @@ function viewJoin(nc, nt){
     "4. 你们只管读、讨论、指认</div>";
 }
 
+let LIST_SORT = "smart";
+function toggleSort(){ LIST_SORT = (LIST_SORT === "smart" ? "level" : "smart"); render(); }
+
 function viewLobby(st){
   let h = "<div class=\"card\"><div class=\"kicker\">房间码</div><div class=\"code\">" + esc(st.code) + "</div>" +
     "<div class=\"plist\" style=\"margin-top:10px\">";
@@ -1250,18 +1314,45 @@ function viewLobby(st){
   h += "<div class=\"card\"><div style=\"font-size:13px;color:var(--dim)\">分类</div><div class=\"chips\">";
   CATS.forEach(function(c){ h += "<div class=\"chip " + (st.filter===c?"on":"") + "\" onclick=\"act('filter',{cat:'" + c + "'})\">" + c + "</div>"; });
   h += "</div>";
-  st.lib.filter(function(m){ return st.filter==="全部" || m.cat===st.filter; }).forEach(function(m){
+  // 排序：没玩过的在前，玩过 3 次以上的沉底；可切"按难度"
+  const hist = histAll();
+  let list = st.lib.filter(function(m){ return st.filter==="全部" || m.cat===st.filter; });
+  if(LIST_SORT === "level"){
+    list = list.slice().sort(function(a,b){ return lvOrder(a.level) - lvOrder(b.level); });
+  } else {
+    list = list.slice().sort(function(a,b){
+      const pa = (hist[a.id] && hist[a.id].plays) || 0;
+      const pb = (hist[b.id] && hist[b.id].plays) || 0;
+      const ba = pa >= 3 ? 2 : pa > 0 ? 1 : 0;
+      const bb = pb >= 3 ? 2 : pb > 0 ? 1 : 0;
+      if(ba !== bb) return ba - bb;
+      return pa - pb;
+    });
+  }
+  list.forEach(function(m){
     const sel = st.script && st.script.id === m.id;
     const enough = st.players.length === m.players;
-    h += "<div class=\"scard " + (sel?"on":"") + "\"><div class=\"t\">" + m.cover + " " + esc(m.title) + "</div>" +
+    const hh = hist[m.id];
+    const plays = (hh && hh.plays) || 0;
+    h += "<div class=\"scard " + (sel?"on":"") + "\">" +
+      "<div class=\"t\" style=\"display:flex;justify-content:space-between;align-items:baseline\">" +
+        "<span" + (plays ? " style=\"filter:saturate(.78)\"":"") + ">" + m.cover + " " + esc(m.title) + "</span>" +
+        (plays ? "<span style=\"font-size:11px;color:var(--gold);font-weight:600\">已玩 " + plays + " 次</span>" : "") +
+      "</div>" +
       "<div class=\"m\">" + esc(m.cat) + " · " + esc(m.level) + " · " + m.minutes + " 分钟 · 要 " + m.players + " 人" +
       (enough?"":"（现在 " + st.players.length + " 人）") + "</div>" +
       "<div class=\"b\">" + esc(m.brief) + "</div>" +
+      (hh ? "<div class=\"m\" style=\"color:var(--dim)\">上次凶手：" + esc(hh.lastKiller) +
+        " · " + esc((hh.lastPlayers||[])[0] || "") + "</div>" : "") +
       "<div class=\"m\">角色：" + esc(m.roleNames.join("、")) + "</div>" +
       "<button class=\"btn ghost small\" " + (enough?"":"disabled") + " onclick=\"act('select',{id:'" + m.id + "'})\">" +
       (sel ? "已选这个本" : "选这个本") + "</button></div>";
   });
+  h += "<div class=\"hint\" style=\"text-align:left\">记录存在这台手机上，换手机看不到。</div>";
+  h += "<div style=\"margin-top:8px\"><button class=\"btn ghost small\" onclick=\"toggleSort()\">排序：" +
+    (LIST_SORT === "level" ? "按难度" : "把玩过的沉下去") + "</button>";
   h += "</div>";
+  h += "<button class=\"btn ghost small\" onclick=\"clearHistory()\">清空本机记录</button>";
   if(st.script){
     h += "<button class=\"btn\" onclick=\"act('start')\">开始《" + esc(st.script.title) + "》</button>";
     h += "<div class=\"hint\">点一次就行，之后全自动</div>";
@@ -1630,6 +1721,36 @@ if(/selftest=1/.test(location.search)){
       document.body.appendChild(d);
     }
   }, 500);
+}
+
+/* 自测：?selftest=2 记录写入与清空 */
+if(/selftest=2/.test(location.search)){
+  setTimeout(function(){
+    const out = [];
+    try{
+      localStorage.removeItem("play_history_v1");
+      R.script = SCRIPT_LIB[0];
+      R.players = [{pid:"p1",name:"阿哲"},{pid:"p2",name:"小满"},{pid:"p3",name:"老K"}];
+      R.phase = "reveal"; R.recorded = false;
+      R.voteResult = { tops:["p1"] };
+      S.isHost = true;
+      recordPlay();
+      recordPlay();          // 第二次应被 recorded 拦住
+      const h = histAll();
+      const rec = h["blackout19"];
+      out.push("plays=" + (rec ? rec.plays : 0));
+      out.push("killer=" + (rec ? rec.lastKiller : ""));
+      out.push("players=" + (rec ? rec.lastPlayers.length : 0));
+      out.push("result=" + (rec ? rec.lastResult : ""));
+      const g = lsGet("game_stats", {});
+      out.push("caseStat=" + (g["case"] ? g["case"].plays : 0));
+      localStorage.removeItem("play_history_v1");
+      out.push("afterClear=" + Object.keys(histAll()).length);
+    }catch(e){ out.push("ERR=" + e.message); }
+    const d = document.createElement("div");
+    d.id = "hist-out"; d.textContent = "H|" + out.join("|");
+    document.body.appendChild(d);
+  }, 900);
 }
 </script>
 </body>
