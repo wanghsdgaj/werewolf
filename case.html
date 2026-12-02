@@ -102,6 +102,12 @@
   .flipwrap{perspective:800px;}
   .flip{animation:flipin .6s var(--ease) both;}
   @keyframes flipin{0%{transform:rotateY(0)}50%{transform:rotateY(90deg)}100%{transform:rotateY(0)}}
+  .readCard{background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:18px 16px;margin-bottom:10px;touch-action:pan-y;}
+  .readCard .seg{font-size:17px;line-height:1.9;color:var(--txt);}
+  .readNav{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+  .readNav .btn{margin-top:0;}
+
   @media (prefers-reduced-motion: reduce){
     *{animation-duration:0s!important;animation-iteration-count:1!important;transition-duration:0s!important;}
   }
@@ -697,6 +703,44 @@ function buildTimeline(){
 }
 
 /* 补课式推进：只更新阶段，不改时间戳 */
+/* 读本提前结束：把当前段和之后所有段整体前移，连同线索条目的绝对时间 */
+function advanceFromRead(forced){
+  const n = now();
+  const cur = phaseAt(n);
+  if(!cur || cur.phase !== "read") return;
+
+  // 原剩余时间 − 2 秒（给所有人一点反应时间，但别停在原地）
+  const remain = Math.max(0, cur.endsAt - n);
+  // 留 200ms 缓冲：既满足“1 秒内进下一阶段”，又不会把边界算到过去
+  const shift = Math.max(0, remain - 200);
+
+  let inRange = false;
+  R.timeline.forEach(function(st){
+    if(st === cur) inRange = true;
+    if(!inRange) return;
+    st.startsAt -= shift;
+    st.endsAt -= shift;
+    // 线索条目的绝对触发时间也要一起平移，否则会落在空洞里
+    if(st.items && st.items.length){
+      st.items.forEach(function(it){ if(it.at !== undefined) it.at -= shift; });
+    }
+  });
+  // 注意：不要再单独改 cur.endsAt。统一平移之后，cur 结束点 = 下一段开始点，
+  // 时间轴是连续的，phaseAt(now()) 不会返回 null（这个坑踩过一次）。
+
+  // 兜底：把相邻段的边界夹齐，绝不留下空洞
+  for(let i=1;i<R.timeline.length;i++){
+    const prev = R.timeline[i-1], cur2 = R.timeline[i];
+    if(Math.abs(cur2.startsAt - prev.endsAt) > 1) cur2.startsAt = prev.endsAt;
+  }
+
+  R.ready = {};
+  R.lastReadAdvance = { at:n, forced:!!forced, shift:shift };
+
+  hostTick();     // 立刻补课一次
+  broadcast();    // 让所有手机同时进入下一阶段
+}
+
 function hostTick(){
   if(!S.isHost || !R.script || R.phase === "lobby" || R.paused) return;
   const n = now();
@@ -727,6 +771,7 @@ function startGame(){
     return "这个本要 " + R.script.players + " 人，现在 " + R.players.length + " 人";
   assignRoles();
   R.votes = {}; R.tie = null; R.tieRound = 0; R.voteResult = null; R.readout = null;
+  R.ready = {};
   R.paused = false; R.pausedTotal = 0; R.ahead = 0;
   buildTimeline();
   R.phase = "read";
@@ -787,6 +832,21 @@ function hostAction(pid, action, payload){
     if(Object.keys(R.votes).length >= R.players.length) setTimeout(function(){ finishVote(true); }, 400);
     return null;
   }
+  if(action === "readReady"){
+    if(R.phase !== "read") return null;
+    R.ready = R.ready || {};
+    if(R.ready[pid]) return null;             // 重复上报直接忽略
+    R.ready[pid] = true;
+    if(Object.keys(R.ready).length >= R.players.length){
+      advanceFromRead();                      // 全员读完 → 立刻提前
+    }
+    return null;
+  }
+  if(action === "forceRead"){
+    if(R.phase !== "read") return null;
+    advanceFromRead(true);                    // 房主强制
+    return null;
+  }
   if(action === "skip"){
     const n0 = now();
     const cur = phaseAt(n0);
@@ -836,6 +896,9 @@ function viewFor(pid){
     myRole: role ? { name:role.name, tag:role.tag, outfit:role.outfit,
       segs:role.segs, secret:role.secret, goal:role.goal } : null,
     votesCount: Object.keys(R.votes).length, myVote: R.votes[pid] || null,
+    readyCount: Object.keys(R.ready || {}).length,
+    myReady: !!(R.ready && R.ready[pid]),
+    totalPlayers: R.players.length,
     tie: R.tie, tieRound: R.tieRound
   };
   if(R.phase === "reveal" && R.script){
@@ -1155,25 +1218,102 @@ function viewOpen(st, cp){
   return h;
 }
 
+function readPages(segs){
+  // 每页最多 2 段，总页数不超过 4
+  const pages = [];
+  for(let i=0;i<segs.length;i+=2){
+    pages.push(segs.slice(i, i+2));
+    if(pages.length >= 4) break;
+  }
+  if(!pages.length) pages.push([]);
+  return pages;
+}
+
 function viewRead(st, cp){
   const r = st.myRole;
   if(!r) return "<div class=\"card\"><div class=\"big\">正在发牌…</div></div>";
-  const pages = r.segs.length + 1;
-  const p = Math.min(S.page, pages-1);
-  let h = "<div class=\"timerwrap\"><span class=\"timer\">" + cp.left + " 秒</span></div>";
-  h += "<div class=\"card\"><div class=\"kicker\">你的角色 · " + esc(r.tag) + "</div>";
-  if(p < r.segs.length){
-    h += "<div class=\"seg\">" + esc(r.segs[p]) + "</div>";
-  } else {
-    h += "<div class=\"seg\"><b style=\"color:var(--gold)\">只有你知道</b><br>" + esc(r.secret) +
-      "<br><br><b style=\"color:var(--gold)\">你的目标</b><br>" + esc(r.goal) + "</div>";
+
+  const pages = readPages(r.segs || []);
+  const total = pages.length;
+  const p = Math.max(0, Math.min(S.page, total-1));
+  const isLast = (p === total-1);
+  const readyCount = st.readyCount || 0;
+  const totalP = st.totalPlayers || 0;
+  const myReady = !!st.myReady;
+  const left = cp.left;
+
+  let h = "<div class=\"timerwrap\"><span class=\"timer\">" + left + " 秒</span></div>";
+  h += "<div class=\"readCard\" id=\"readCard\" ontouchstart=\"readTouch(event)\" ontouchend=\"readTouchEnd(event)\">";
+  h += "<div class=\"kicker\">你的角色 · " + esc(r.tag) + "</div>";
+  h += "<div class=\"seg\">";
+  pages[p].forEach(function(seg){
+    h += "<p style=\"margin:0 0 14px\">" + esc(seg) + "</p>";
+  });
+  if(isLast){
+    h += "<p style=\"margin:16px 0 0\"><b style=\"color:var(--gold)\">只有你知道</b><br>" + esc(r.secret) + "</p>";
+    h += "<p style=\"margin:12px 0 0\"><b style=\"color:var(--gold)\">你的目标</b><br>" + esc(r.goal) + "</p>";
   }
-  h += "<div class=\"pager\"><span>" + esc(r.name) + "</span><span>第 " + (p+1) + " / " + pages + " 段</span></div>" +
-    "<div class=\"pager\"><span></span><span style=\"color:var(--dim)\">" + esc(r.outfit||"") + "</span></div></div>";
-  h += "<div class=\"row\"><button class=\"btn ghost\" " + (p===0?"disabled":"") +
-    " onclick=\"pageMove(-1)\">上一段</button>" +
-    "<button class=\"btn\" " + (p>=pages-1?"disabled":"") + " onclick=\"pageMove(1)\">下一段</button></div>";
+  h += "</div>";
+  h += "<div class=\"pager\"><span>" + esc(r.name) + " · " + esc(r.outfit||"") + "</span>" +
+       "<span>" + (p+1) + " / " + total + "</span></div></div>";
+
+  // 左右箭头 + 手势
+  h += "<div class=\"readNav\">" +
+    "<button class=\"btn ghost small\" " + (p===0?"disabled":"") + " onclick=\"pageMove(-1)\">‹ 上一页</button>" +
+    "<span class=\"hint\" style=\"margin:0\">左右滑动也能翻</span>" +
+    "<button class=\"btn ghost small\" " + (p>=total-1?"disabled":"") + " onclick=\"pageMove(1)\">下一页 ›</button></div>";
+
+  // 读完按钮：只有最后一页才出现
+  if(isLast){
+    if(myReady){
+      h += "<button class=\"btn ghost\" disabled>已读完，等其他人</button>";
+    } else {
+      h += "<button class=\"btn\" id=\"readyBtn\" onclick=\"markRead(this)\">我读完了</button>";
+    }
+  } else {
+    h += "<div class=\"hint\">翻到最后一页才能点「我读完了」</div>";
+  }
+
+  h += "<div class=\"hint\">已读完 " + readyCount + " / " + totalP + "</div>";
+  const waiting = totalP - readyCount;
+  if(!myReady) h += "<div class=\"hint\">还有 " + Math.max(0, waiting) + " 人在看，慢慢来</div>";
+  else if(waiting > 0) h += "<div class=\"hint\">还有 " + waiting + " 人在看，慢慢来</div>";
+
+  if(st.you && st.you.isHost){
+    h += "<button class=\"btn ghost small\" id=\"forceBtn\" onclick=\"forceRead(this)\">不等了，直接开始</button>";
+  }
   return h;
+}
+
+/* --- 手势翻页 --- */
+let READ_TX = 0, READ_TY = 0;
+function readTouch(e){
+  const t = e.touches && e.touches[0];
+  if(!t) return;
+  READ_TX = t.clientX; READ_TY = t.clientY;
+}
+function readTouchEnd(e){
+  const t = (e.changedTouches && e.changedTouches[0]);
+  if(!t) return;
+  const dx = t.clientX - READ_TX, dy = t.clientY - READ_TY;
+  if(Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy)){
+    pageMove(dx < 0 ? 1 : -1);
+  }
+}
+
+/* --- 防抖 --- */
+function markRead(btn){
+  if(btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "已读完，等其他人";
+  act("readReady");
+  setTimeout(function(){}, 2000);
+}
+function forceRead(btn){
+  if(btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "已通知全场…";
+  act("forceRead");
 }
 
 function viewClues(st, cp){
@@ -1316,6 +1456,61 @@ setInterval(function(){
   render();
   typewriter();
 }, 1000);
+
+/* 自测：?selftest=1 检查分页与时间轴平移后没有空洞 */
+if(/selftest=1/.test(location.search)){
+  setTimeout(function(){
+    try{
+      const out = [];
+      out.push("pages5=" + readPages(["a","b","c","d","e"]).length);
+      out.push("pages8=" + readPages(["a","b","c","d","e","f","g","h"]).length);
+      out.push("pages1=" + readPages(["a"]).length);
+
+      // 造一个 read 阶段 + 后续阶段，跑一次提前推进
+      R.script = SCRIPT_LIB[0];
+      R.players = [{pid:"a",name:"A"},{pid:"b",name:"B"}];
+      R.ready = {};
+      buildTimeline();
+      R.phase = "read";
+      // 假装已经读了一秒、还剩 60 秒
+      const rd = R.timeline.filter(function(x){ return x.phase === "read"; })[0];
+      rd.startsAt = Date.now() - 1000;
+      rd.endsAt = Date.now() + 60000;
+      S.isHost = true; S.mq = { publish:function(){}, connected:true };
+      const before = R.timeline.map(function(s){ return s.phase + ":" + Math.round(s.startsAt/1000); });
+      advanceFromRead(true);
+      const after = R.timeline.map(function(s){ return s.phase + ":" + Math.round(s.startsAt/1000); });
+
+      // 连续性：后一段 startsAt 必须等于前一段 endsAt
+      let gap = 0;
+      for(let i=1;i<R.timeline.length;i++){
+        if(Math.abs(R.timeline[i].startsAt - R.timeline[i-1].endsAt) > 5) gap++;
+      }
+      // 空洞：采样 60 次，phaseAt 都不能是 null
+      let holes = 0;
+      const t0 = R.timeline[0].startsAt;
+      const tEnd = R.timeline[R.timeline.length-1].endsAt;
+      for(let k=t0; k<tEnd; k+=500){
+        if(!phaseAt(k)) holes++;
+      }
+      out.push("phaseNow=" + (phaseAt(Date.now()) ? phaseAt(Date.now()).phase : "null"));
+      out.push("phase300=" + (phaseAt(Date.now()+300) ? phaseAt(Date.now()+300).phase : "null"));
+      // items 是否一起平移
+      const st1 = R.timeline.filter(function(x){ return x.phase==="clue1"; })[0];
+      out.push("itemsAt=" + (st1 && st1.items && st1.items.length ?
+        (st1.items[0].at >= t0 ? "future" : "past") : "none"));
+      out.push("gap=" + gap + " holes=" + holes);
+      const d = document.createElement("div");
+      d.id = "selftest-out";
+      d.textContent = "CR|" + out.join("|");
+      document.body.appendChild(d);
+    }catch(e){
+      const d = document.createElement("div");
+      d.id = "selftest-out"; d.textContent = "CRERR|" + e.message;
+      document.body.appendChild(d);
+    }
+  }, 500);
+}
 </script>
 </body>
 </html>
