@@ -476,7 +476,7 @@ function onMsg(topic, msg){
     return;
   }
   if(topic === ph(S.code)+"/p/"+S.pid){
-    if(msg.type === "state"){ S.state = msg.state; S.lastStateAt = Date.now(); render(); }
+    if(msg.type === "state"){ S.state = msg.state; S.stateAt = Date.now(); S.lastStateAt = Date.now(); render(); }
     if(msg.type === "err"){ S.err = msg.text; render(); setTimeout(function(){ S.err=""; render(); }, 2200); }
   }
 }
@@ -609,7 +609,8 @@ function viewLobby(st){
 }
 
 function viewAsk(st){
-  let h = "<div class=\"timer\">" + Math.max(0, Math.ceil(((st.deadline||0) - (st.serverNow||0))/1000)) + " 秒</div>";
+  const _elapsed = Date.now() - (S.stateAt || Date.now());
+  let h = "<div class=\"timer\">" + Math.max(0, Math.ceil(((st.deadline||0) - ((st.serverNow||0) + _elapsed))/1000)) + " 秒</div>";
   h += "<div class=\"card\"><div class=\"qtext\">" + esc(st.q ? st.q.text : "") + "</div>";
   if(st.myAnswer !== null){
     h += "<div class=\"big\" style=\"color:var(--gold)\">已提交，等别人</div>" +
