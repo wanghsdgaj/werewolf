@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:,">
 <title>蒙眼抓人</title>
 <style>
   :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
@@ -49,157 +50,19 @@
   .callbox .act{font-size:30px;font-weight:800;margin:14px 0 6px;line-height:1.4;}
   .callbox .cd{font-size:14px;color:#ffb4a2;}
 </style>
-</head>
 <body>
 <div id="view"></div>
+<div id="errbox" style="display:none;position:fixed;left:8px;right:8px;bottom:8px;padding:12px;
+  background:#3a1717;border:1px solid #c0392b;border-radius:12px;color:#ffd9c9;font-size:12px;
+  line-height:1.6;z-index:99;white-space:pre-wrap"></div>
 <script>
-window.onerror=function(m){ try{ document.title='出错了：'+m; }catch(e){} };
-/* ================= MQTT（同狼人杀那套） ================= */
-const BROKERS = ["wss://broker.hivemq.com:8884/mqtt","wss://broker.emqx.io:8084/mqtt","wss://test.mosquitto.org:8081/mqtt"];
-let brokerIdx = 0;
-const PREFIX = "ww8/";
+window.onerror = function(m, src, line){
+  try{
+    var box = document.getElementById("errbox");
+    if(box){ box.style.display="block"; box.textContent = "出错了：" + m + "\n第 " + line + " 行"; }
+  }catch(e){}
+};
 
-class MiniMqtt{
-  constructor(onMessage, onStatus){
-    this.onMessage = onMessage||(()=>{}); this.onStatus = onStatus||(()=>{});
-    this.ws=null; this.connected=false; this.subs=new Set(); this.retry=0; this.timer=null; this.fails=0;
-  }
-  connect(){
-    const url = BROKERS[brokerIdx%BROKERS.length];
-    try{ this.ws = new WebSocket(url,["mqtt"]); }catch(e){ this.onStatus("error",e.message); return; }
-    this.ws.binaryType="arraybuffer";
-    this.ws.onopen=()=>{ this.send(this._pktConnect("mg"+Math.random().toString(36).slice(2,9)));
-      this.ping=setInterval(()=>this.send(new Uint8Array([0xC0,0x00])),30000); };
-    this.ws.onmessage=(ev)=>{ this._handle(new Uint8Array(ev.data)); };
-    this.ws.onclose=()=>{ this.connected=false; clearInterval(this.ping); this.onStatus("closed","");
-      this.fails++; if(this.fails>=3){ brokerIdx=(brokerIdx+1)%BROKERS.length; this.fails=0; }
-      this.timer=setTimeout(()=>this.connect(), Math.min(8000,800*(++this.retry))); };
-    this.ws.onerror=()=>{ this.onStatus("error",""); };
-  }
-  _pktConnect(cid){
-    const enc=new TextEncoder(); const name=enc.encode("MQTT"); const id=enc.encode(cid);
-    const body=[]; body.push(0x00,name.length); for(const b of name) body.push(b);
-    body.push(0x04,0x02,0x00,0x3c);
-    body.push((id.length>>8)&0xFF,id.length&0xFF); for(const b of id) body.push(b);
-    return this._pack(0x10,body);
-  }
-  _pack(hdr,body){
-    const out=[hdr]; let n=body.length;
-    do{ let b=n%128; n=Math.floor(n/128); if(n) b|=0x80; out.push(b); }while(n);
-    return new Uint8Array(out.concat(body));
-  }
-  subscribe(topic){
-    this.subs.add(topic); if(!this.connected) return;
-    const enc=new TextEncoder().encode(topic);
-    const body=[0x00,0x01,(enc.length>>8)&0xFF,enc.length&0xFF];
-    for(const b of enc) body.push(b);
-    body.push(0x00);
-    this.send(this._pack(0x82,body));
-  }
-  publish(topic,obj,retain){
-    if(!this.connected) return;
-    const enc=new TextEncoder(); const t=enc.encode(topic), m=enc.encode(JSON.stringify(obj));
-    const body=[(t.length>>8)&0xFF,t.length&0xFF];
-    for(const b of t) body.push(b);
-    for(const b of m) body.push(b);
-    this.send(this._pack(retain?0x31:0x30,body));
-  }
-  send(u8){ if(this.ws && this.ws.readyState===1) this.ws.send(u8); }
-  _handle(d){
-    if(!d.length) return;
-    const type=d[0]>>4; let i=1,mult=1,len=0;
-    while(i<d.length){ const b=d[i++]; len+=(b&0x7F)*mult; mult*=128; if(!(b&0x80)) break; }
-    if(type===2){ this.connected=true; this.retry=0; this.fails=0; this.onStatus("ok","");
-      for(const t of this.subs) this.subscribe(t); return; }
-    if(type===3){
-      const tl=(d[i]<<8)|d[i+1]; i+=2;
-      const topic=new TextDecoder().decode(d.slice(i,i+tl)); i+=tl;
-      const payload=new TextDecoder().decode(d.slice(i,i+(len-2-tl)));
-      try{ this.onMessage(topic,JSON.parse(payload)); }catch(e){}
-    }
-  }
-}
-
-/* ================= 词库 ================= */
-const ANIMALS=[["狗","汪汪汪"],["猫","喵喵喵"],["鸡","咯咯咯"],["牛","哞——"],["羊","咩咩咩"],
-  ["鸭子","嘎嘎嘎"],["猪","哼哼哼"],["青蛙","呱呱呱"],["狼","嗷呜——"],["老鼠","吱吱吱"],
-  ["老虎","嗷——"],["鸽子","咕咕咕"],["蜜蜂","嗡嗡嗡"],["马","咴儿咴儿"],["驴","昂昂昂"],
-  ["鹅","嘎嘎嘎嘎"],["猴子","吱吱吱吱"],["乌鸦","嘎——嘎——"],["猫头鹰","咕咕咕咕"],["蛇","嘶——"],
-  ["狮子","吼——"],["大象","呜——"],["企鹅","嘎嘎嘎嘎"],["蟋蟀","蛐蛐蛐"],["火鸡","咯咯咯"],
-  ["海豹","嗷嗷嗷"],["公鸡","喔喔喔"]];
-const ACTIONS=["拍手三下","原地跳一下","转一个圈","跺脚两下","唱《两只老虎》第一句",
-  "用机器人声音说“我是机器人”","大声说“我最可爱”","学婴儿哭两声","学汽车喇叭“嘀嘀”",
-  "说一句“老师好”","学打呼噜两声","学敲门三下","用播音腔报自己名字",
-  "学广场舞大妈扭两下","用四川话喊“来碗小面”","学班主任点名喊“张三”",
-  "说一句土味情话","学抖音热梗“你礼貌吗”","原地做三个深蹲","学搓麻将骂一句",
-  "用美声唱“啊——”三秒","学小狗摇尾巴（扭屁股）",
-  "学外卖小哥喊“您的外卖到了”","学导航语音说“前方路口请直行”",
-  "学体育课喊“一二三四”","学妈妈催写作业","打一套太极拳（自己编）",
-  "单手比个心","念一句绕口令“红鲤鱼绿鲤鱼”","学英语老师念三个单词",
-  "学开啤酒瓶的声音","学洗头搓头发","学挤地铁被人踩到脚",
-  "用电话客服语气说“请问还有什么可以帮您”","学火车报站名",
-  "学大爷咳嗽两声","学小猫洗脸","唱生日歌最后一句",
-  "学敲键盘打字的声音","用方言说“不知道”","学拔河喊号子",
-  "学升旗喊“全体立正”","学超市广播“特价商品”","模仿在场一个人说话"];
-
-/* 羞耻档：最后 40 秒触发，专门搞气氛 */
-const SHAME=["大声喊“我是全场最菜的”","学鸡叫同时单脚站 5 秒",
-  "对空气表白一句“我爱你”","原地转五圈然后说“我没晕”",
-  "学婴儿爬两步","用最温柔的声音说“宝宝乖”","念完一段广告词",
-  "用撒娇语气说“不要嘛”","学军训喊“报告教官”","大声说“我今天特别帅”",
-  "学猪八戒说话","对最近的人说“你今天真好看”","学新娘喊“我愿意”",
-  "用方言唱一句歌","学狗撒娇哼哼两声","大声报出自己体重（可虚报）"];
-itial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<title>蒙眼抓人</title>
-<style>
-  :root{--bg:#0d1117;--card:#161d26;--card2:#1d2733;--line:#2a3543;--txt:#e8eef6;
-    --dim:#8b9bb0;--accent:#e8622c;--gold:#f0b429;--ok:#27ae60;--danger:#c0392b;}
-  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
-  body{margin:0;background:var(--bg);color:var(--txt);
-    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-    padding:14px 14px calc(20px + env(safe-area-inset-bottom));min-height:100vh;}
-  h1{font-size:19px;margin:6px 0 2px;text-align:center;letter-spacing:1px;}
-  .sub{text-align:center;color:var(--dim);font-size:12.5px;margin-bottom:12px;line-height:1.6;}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;}
-  .btn{display:block;width:100%;padding:15px;border-radius:12px;border:none;background:var(--accent);
-    color:#fff;font-size:16px;font-weight:600;margin-top:10px;}
-  .btn:active{opacity:.85;}
-  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);}
-  .btn.small{padding:10px;font-size:14px;}
-  .btn:disabled{opacity:.35;}
-  .btn.big{padding:26px;font-size:22px;}
-  input{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);
-    background:var(--card2);color:var(--txt);font-size:16px;outline:none;margin-top:8px;}
-  .plist{display:flex;flex-direction:column;gap:8px;margin-top:8px;}
-  .pitem{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:12px;
-    background:var(--card2);border:1px solid transparent;}
-  .pitem.me{border-color:var(--accent);}
-  .pitem.ghost{border-color:var(--danger);}
-  .pitem .nm{flex:1;font-size:15px;}
-  .pitem .tag{font-size:11.5px;color:var(--dim);}
-  .kicker{text-align:center;font-size:12px;color:var(--gold);letter-spacing:2px;margin-bottom:6px;}
-  .big{text-align:center;font-size:17px;line-height:1.7;margin:6px 0;}
-  .huge{text-align:center;font-size:32px;font-weight:800;line-height:1.3;margin:10px 0;}
-  .timer{text-align:center;font-size:52px;font-weight:800;color:var(--gold);
-    font-variant-numeric:tabular-nums;letter-spacing:2px;}
-  .warn{color:#ffb4a2;font-size:13px;text-align:center;margin-top:8px;}
-  .ok{color:var(--ok);font-size:13px;text-align:center;margin-top:8px;}
-  .hint{font-size:12px;color:var(--dim);text-align:center;line-height:1.7;margin-top:8px;}
-  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#666;margin-right:6px;}
-  .dot.on{background:var(--ok);}
-  .hidden{display:none!important;}
-  .callbox{background:linear-gradient(160deg,#3a1717,#1b0e0e);border:2px solid var(--accent);
-    border-radius:18px;padding:26px 16px;text-align:center;animation:pulse .8s infinite alternate;}
-  @keyframes pulse{from{box-shadow:0 0 0 rgba(232,98,44,0)}to{box-shadow:0 0 26px rgba(232,98,44,.55)}}
-  .callbox .who{font-size:15px;color:#ffd9c9;letter-spacing:2px;}
-  .callbox .act{font-size:30px;font-weight:800;margin:14px 0 6px;line-height:1.4;}
-  .callbox .cd{font-size:14px;color:#ffb4a2;}
-</style>
-</head>
-<body>
-<div id="view"></div>
-<script>
 window.onerror=function(m){ try{ document.title='出错了：'+m; }catch(e){} };
 /* ================= MQTT（同狼人杀那套） ================= */
 const BROKERS = ["wss://broker.hivemq.com:8884/mqtt","wss://broker.emqx.io:8084/mqtt","wss://test.mosquitto.org:8081/mqtt"];
@@ -564,7 +427,19 @@ function hostAction(pid,action,payload){
 }
 
 /* ================= 手机反馈 ================= */
-function vibrate(p){ try{ if(navigator.vibrate) navigator.vibrate(p||200); }catch(e){} }
+function vibrate(p){
+  try{ if(navigator.vibrate) navigator.vibrate(p||200); }catch(e){}
+  // iOS 不支持震动：用整屏闪烁 + 响铃代替
+  try{
+    var b = document.body;
+    b.style.transition = "background .2s";
+    var n = 0;
+    var t = setInterval(function(){
+      b.style.background = (n % 2 === 0) ? "#5a1f1f" : "";
+      if(++n > 5){ clearInterval(t); b.style.background = ""; }
+    }, 220);
+  }catch(e){}
+}
 function ding(){
   try{
     const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
