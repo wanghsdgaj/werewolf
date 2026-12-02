@@ -289,7 +289,7 @@ function ensureAudio(){
     const AC = window.AudioContext || window.webkitAudioContext;
     if(!AC) return false;
     if(!ctx){
-      ctx = new AC(); master = ctx.createGain(); master.gain.value = muted ? 0 : .32;
+      ctx = new AC(); master = ctx.createGain(); master.gain.value = muted ? 0 : .85;
       master.connect(ctx.destination); noiseBuf = makeNoise(ctx, 1);
     }
     if(ctx.state === "suspended") ctx.resume().catch(function(){});
@@ -310,7 +310,7 @@ function tone(freq, dur, type, gain, slideTo){
   o.type = type || "sine";
   o.frequency.setValueAtTime(freq, now);
   if(slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
-  env(g, now, 0.006, dur, Math.min(gain || .07, .3));
+  env(g, now, 0.006, dur, Math.min((gain || .07) * 2.6, .85));
   o.connect(g); g.connect(master); o.start(now); o.stop(now + dur + .05);
   o.onended = function(){ try{ o.disconnect(); g.disconnect(); }catch(e){} };
 }
@@ -320,7 +320,7 @@ function noise(dur, ftype, freq, gain, sweepTo){
   const s = ctx.createBufferSource(); s.buffer = noiseBuf;
   const f = ctx.createBiquadFilter(); f.type = ftype || "lowpass"; f.frequency.setValueAtTime(freq||900, now);
   if(sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, now + dur);
-  const g = ctx.createGain(); env(g, now, 0.005, dur, Math.min(gain||.05,.3));
+  const g = ctx.createGain(); env(g, now, 0.005, dur, Math.min((gain||.05)*2.6, .85));
   s.connect(f); f.connect(g); g.connect(master);
   s.start(now); s.stop(now + dur + .05);
   s.onended = function(){ try{ s.disconnect(); f.disconnect(); g.disconnect(); }catch(e){} };
@@ -365,7 +365,7 @@ function boot(){
     e.stopPropagation();
     muted = !muted;
     try{ localStorage.setItem("egg_muted", muted ? "1" : "0"); }catch(e2){}
-    if(master) master.gain.value = muted ? 0 : .32;
+    if(master) master.gain.value = muted ? 0 : .85;
     $("mute").textContent = muted ? "🔇" : "🔊";
     if(!muted) clickCue();
   });
