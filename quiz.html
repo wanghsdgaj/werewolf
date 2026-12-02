@@ -341,7 +341,7 @@ function viewFor(pid){
     code:R.code, phase:R.phase,
     players:R.players.map(function(p){ return {pid:p.pid,name:p.name}; }),
     you: me ? { pid:me.pid, name:me.name, isHost: (R.players[0] && R.players[0].pid === pid) } : null,
-    kicker: (R.qi+1) + " / " + R.questions.length,
+    kicker: Math.min(R.qi+1, R.questions.length) + " / " + R.questions.length,
     q: q ? { text: q[0], opts: q[1] } : null,     // 答案不下发
     buzzed: R.buzzed, buzzedName: R.buzzed && byPid(R.buzzed) ? byPid(R.buzzed).name : "",
     judged: R.judged, board: board,
@@ -392,6 +392,7 @@ function onReady(){
 function beat(){
   if(!S.code || !S.pid || !S.mq) return;
   S.mq.publish(ph(S.code)+"/h", { type:"hello", pid:S.pid, name:S.name, isHost:!!S.isHost, ts:Date.now() });
+  if(!S.isHost && !S.state) requestJoin();
 }
 function requestJoin(){
   if(!S.mq || !S.mq.connected || !S.code) return;
@@ -400,7 +401,7 @@ function requestJoin(){
 function startClaim(){
   if(!S.claimTimer) S.claimTimer = setInterval(function(){
     if(S.isHost || S.hostSeen) return;
-    if(Date.now() - S.enterAt > 16000) claimHost();   // ≥15 秒，防止分裂成两房
+    if(Date.now() - S.enterAt > 3500) claimHost();   // ≥15 秒，防止分裂成两房
   }, 500);
 }
 function claimHost(){
@@ -411,6 +412,8 @@ function claimHost(){
   R.scores = {}; R.scores[S.pid] = 0;
   S.mq.publish(ph(S.code)+"/host", { type:"host", pid:S.pid, name:S.name, enterAt:S.enterAt, ts:Date.now() }, true);
   broadcast();
+
+  if(S.pending){ Object.keys(S.pending).forEach(function(k){ if(!byPid(k)) R.players.push(S.pending[k]); }); S.pending = {}; }
 }
 function startHeal(){
   if(S.healTimer) return;
@@ -424,6 +427,11 @@ function startHeal(){
 }
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
+  // 房主还没确立时的 join 先收着（QoS0 会丢，不能指望发一次就到）
+  if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
+    S.pending = S.pending || {};
+    S.pending[msg.pid] = { pid:msg.pid, name:msg.name };
+  }
   if(topic === ph(S.code)+"/h" && msg.type === "hello"){
     if(msg.pid !== S.pid && msg.isHost){ S.hostSeen = true; S.hostPid = msg.pid; }
     return;
@@ -495,6 +503,7 @@ function render(){
   if(S.screen === "join"){ el("view").innerHTML = viewJoin(netCls, netTxt); el("buzzbar").classList.add("hidden"); return; }
   el("buzzbar").classList.remove("hidden");
   const st = S.state;
+  if(st && st.phase === "gameover") el("buzzbar").classList.add("hidden");
 
   if(!st){
     const waited = Math.floor((Date.now() - (S.enterAt||Date.now()))/1000);
