@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<!-- 选举：readyAt 之后 5 秒，收到他人 join 顺延 2 秒 -->
+<!-- 选举 = readyAt 后 5 秒开始、收到 join 顺延 800ms、9 秒硬自封、pid 最小优先 -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -248,7 +248,8 @@ function viewFor(pid){
     players:ROOM.players.map(p=>({pid:p.pid,name:p.name,alive:p.alive,ready:p.ready,
       ...(ROOM.phase==='gameover'?{role:p.role}:{})})),
     log:ROOM.log.slice(-12), winner:ROOM.winner, dead:ROOM.dead, lynch:ROOM.lynch,
-    deadline: ROOM.deadline||0, serverNow: Date.now(), capacity: ROOM.capacity,
+    deadline: ROOM.deadline||0, serverNow: Date.now(),
+    seq: (R.seq = (R.seq || 0) + 1), capacity: ROOM.capacity,
     role_catalog:ROLES, presets:PRESETS, you:null};
   if(!me) return v;
   v.you = {pid:me.pid, name:me.name, role:me.role, alive:me.alive,
@@ -418,6 +419,17 @@ function beat(){
    如果同时有两个人抢，编号小的那个保留房主，另一个退出。 */
 let hostSeen = false, enterAt = 0, claimTimer = null;
 
+function shouldClaim(){
+  if(!S.readyAt) return false;
+  const waited = Date.now() - S.readyAt;
+  if(waited < 5000) return false;                    // 连上并订阅完 5 秒内不自封
+  if(waited > 9000) return true;                     // 硬兜底：9 秒后无条件自封
+  if(S.claimAfter && Date.now() < S.claimAfter) return false;
+  const others = Object.keys(S.pending || {}).filter(function(p){ return p !== S.pid; });
+  if(others.length) return others.every(function(p){ return S.pid < p; });  // pid 最小优先
+  return true;
+}
+
 function startClaimWatch(){
   enterAt = Date.now();
   try{
@@ -440,13 +452,12 @@ function startClaimWatch(){
     if(waited > 1200 && waited < 2900){
       S.mq.publish(topicAction(S.code), {type:"whoishost", pid:S.pid});
     }
-    if(S.readyAt && waited > 5000 &&
-       (!S.claimAfter || Date.now() >= S.claimAfter)) claimHost();
+    if(shouldClaim()) claimHost();
     if(S.hostPid && S.hostPid !== S.pid && waited > 20000 && !PEERS[S.hostPid]){
       dbg("host gone, reclaim by " + S.pid);
       claimHost();
     }
-  }, 300);
+  }, 400);
 }
 
 function claimHost(){
@@ -471,9 +482,9 @@ function requestJoin(){
 
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
-  // 别人先到：把自封时间往后推 2 秒，避免两台同时自封
-  if(msg.pid && msg.pid !== S.pid && (msg.type === "join" || msg.type === "hello")){
-    S.claimAfter = Date.now() + 2000;
+  // 只在别人 join 时顺延 800ms；心跳 hello 不参与（否则永远顶在“现在+2 秒”）
+  if(msg.pid && msg.pid !== S.pid && msg.type === "join"){
+    S.claimAfter = Math.max(S.claimAfter || 0, Date.now() + 800);
   }
   // 房主还没确立时先把 join 收着，自封房主后补进名单
   if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
@@ -654,6 +665,11 @@ function startHeal(){
 
 function broadcast(){
   if(!S.isHost) return;
+  // 阶段一变就补一包：QoS0 丢一包很常见，同一份快照 220ms 后再发一次
+  R.seq = (R.seq || 0) + 1;
+  const __phaseNow = R.phase;
+  const __phaseChanged = (R._lastPhase !== undefined && R._lastPhase !== __phaseNow);
+  R._lastPhase = __phaseNow;
   ROOM.code = S.code;
   // 先让自动推进把 deadline 设好，再发状态，否则客户端看不到倒计时
   try{ autoPilot(); }catch(e){}
