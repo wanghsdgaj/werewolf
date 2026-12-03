@@ -434,8 +434,7 @@ function viewFor(pid){
     streak: R.streak || {}, lastGain: R.lastGain || 0, opts: R.opts,
     report: (R.phase === "gameover") ? buildQuizReport() : null,
     bankMode: R.bankMode || "mix", customCount: parseQuizBank(QBANK.custom).items.length,
-    deadline: R.deadline, serverNow: Date.now(),
-    seq: (R.seq = (R.seq || 0) + 1),
+    deadline: R.deadline, serverNow: Date.now(), seq: R.seq || 0,
     total: R.total
   };
 }
@@ -450,9 +449,12 @@ function stateKey(st){
 }
 function broadcast(force){
   if(!S.isHost) return;
+  R.seq = (R.seq || 0) + 1;
+  const __phaseChanged = (R._lastPhase !== undefined && R._lastPhase !== R.phase);
+  R._lastPhase = R.phase;
   try{ autoAdvance(); }catch(e){}
   const t = Date.now();
-  const full = !!force || (t - BCAST.lastFull > 5000);
+  const full = !!force || (t - BCAST.lastFull > 1600);
   R.players.forEach(function(p){
     const st = viewFor(p.pid);
     const key = stateKey(st);
@@ -588,6 +590,10 @@ function onMsg(topic, msg){
   }
   if(topic === ph(S.code)+"/p/"+S.pid){
     if(msg.type === "state"){
+      if(msg.state.seq && S.lastSeq && msg.state.seq > S.lastSeq + 1){
+        if(S.mq) S.mq.publish(ph(S.code)+"/a", { type:"sync", pid:S.pid });
+      }
+      S.lastSeq = msg.state.seq || S.lastSeq;
       S.state = msg.state; S.lastStateAt = Date.now();
       S.offset = (msg.state.serverNow||Date.now()) - Date.now();
       render();
