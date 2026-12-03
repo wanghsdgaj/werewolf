@@ -1043,6 +1043,7 @@ function viewFor(pid){
   const base = {
     code:R.code, phase:R.phase, filter:R.filter, paused:R.paused,
     timeline: R.timeline, serverNow: now(),
+    seq: (R.seq = (R.seq || 0) + 1),
     script: R.script ? metaOf(R.script) : null,
     lib: SCRIPT_LIB.map(metaOf),
     narration: R.script ? (NARRATION[R.script.id] || { open: R.script.brief }) : null,
@@ -1098,6 +1099,11 @@ function viewFor(pid){
 }
 function broadcast(){
   if(!S.isHost) return;
+  // 阶段一变就补一包：QoS0 丢一包很常见，同一份快照 220ms 后再发一次
+  R.seq = (R.seq || 0) + 1;
+  const __phaseNow = R.phase;
+  const __phaseChanged = (R._lastPhase !== undefined && R._lastPhase !== __phaseNow);
+  R._lastPhase = __phaseNow;
   if(R.phase === "reveal") recordPlay();
   R.players.forEach(function(p){
     S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: viewFor(p.pid) });
@@ -1193,13 +1199,22 @@ function beat(){ if(S.mq && S.code) S.mq.publish(ph(S.code)+"/h",
   if(!S.isHost && !S.state) requestJoin(); }
 function requestJoin(){ if(S.mq && S.mq.connected) S.mq.publish(ph(S.code)+"/a",
   { type:"join", pid:S.pid, name:S.name }); }
+function shouldClaim(){
+  if(!S.readyAt) return false;
+  const waited = Date.now() - S.readyAt;
+  if(waited < 5000) return false;                    // 连上并订阅完 5 秒内不自封
+  if(waited > 9000) return true;                     // 硬兜底：9 秒后无条件自封，杜绝全房死等
+  if(S.claimAfter && Date.now() < S.claimAfter) return false;
+  const others = Object.keys(S.pending || {}).filter(function(p){ return p !== S.pid; });
+  if(others.length) return others.every(function(p){ return S.pid < p; });  // pid 最小优先
+  return true;
+}
 function startClaim(){
   if(S.claimTimer) return;
   S.claimTimer = setInterval(function(){
     if(S.isHost || S.hostSeen) return;
-    if(S.readyAt && Date.now() - S.readyAt > 5000 &&
-       (!S.claimAfter || Date.now() >= S.claimAfter)) claimHost();
-  }, 500);
+    if(shouldClaim()) claimHost();
+  }, 400);
 }
 function claimHost(){
   if(S.isHost) return;
@@ -1235,8 +1250,9 @@ document.addEventListener("visibilitychange", function(){
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
   // 别人先到：把自封时间往后推 2 秒，避免两台同时自封
-  if(msg.pid && msg.pid !== S.pid && (msg.type === "join" || msg.type === "hello")){
-    S.claimAfter = Date.now() + 2000;
+  // 只在别人 join 时顺延 800ms；心跳 hello 不参与（否则永远顶在“现在+2 秒”）
+  if(msg.pid && msg.pid !== S.pid && msg.type === "join"){
+    S.claimAfter = Math.max(S.claimAfter || 0, Date.now() + 800);
   }
   // 房主还没确立时的 join 先收着（QoS0 会丢，不能指望发一次就到）
   if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
@@ -1816,7 +1832,6 @@ setInterval(function(){
       }
     }
   }
- }
   render();
   typewriter();
 }, 1000);
