@@ -298,19 +298,23 @@ function viewFor(pid){
   const me=pByPid(pid);
   const rows=R.players.map(p=>({pid:p.pid,name:p.name,
     caught:R.caught[p.pid]||0,total:(R.total&&R.total[p.pid])||0,ghost:R.ghostCount[p.pid]||0}));
-  return {code:R.code,phase:R.phase,players:rows,ghost:R.ghost,left:R.left,
+  return { seq: R.seq || 0,code:R.code,phase:R.phase,players:rows,ghost:R.ghost,left:R.left,
     seconds:R.seconds,gap:R.gap,log:R.log.slice(-6),
     you: me?{pid:me.pid,name:me.name,isGhost:me.pid===R.ghost,
               isHost:R.players[0]&&R.players[0].pid===pid}:null};
 }
 function broadcast(){
   if(!S.isHost) return;
-  // 阶段一变就补一包：QoS0 丢一包很常见，同一份快照 220ms 后再发一次
   R.seq = (R.seq || 0) + 1;
-  const __phaseNow = R.phase;
-  const __phaseChanged = (R._lastPhase !== undefined && R._lastPhase !== __phaseNow);
-  R._lastPhase = __phaseNow;
-  R.players.forEach(p=>S.mq.publish(ph(R.code)+"/p/"+p.pid,{type:"state",state:viewFor(p.pid)}));
+  const __phaseChanged = (R._lastPhase !== undefined && R._lastPhase !== R.phase);
+  R._lastPhase = R.phase;
+  const __snap = {};
+  R.players.forEach(p=>{ __snap[p.pid] = viewFor(p.pid); });
+  const __send = function(){
+    R.players.forEach(p=>S.mq.publish(ph(R.code)+"/p/"+p.pid,{type:"state",state:__snap[p.pid]}));
+  };
+  __send();
+  if(__phaseChanged) setTimeout(__send, 220);
   const me=viewFor(S.pid); S.state=me; render();
 }
 
@@ -332,6 +336,7 @@ function onReady(){
   S.readyAt = Date.now();
   S.claimAfter = 0;
   startClaimWatch();
+  setInterval(function(){ if(S.isHost) broadcast(); }, 1600);
 }
 function beat(){
   if(!S.code||!S.pid) return;
@@ -425,6 +430,10 @@ function onMsg(topic,msg){
   }
   if(topic===ph(S.code)+"/p/"+S.pid){
     if(msg.type==="state"){
+      if(msg.state.seq && S.lastSeq && msg.state.seq > S.lastSeq + 1){
+        if(S.mq) S.mq.publish(ph(S.code)+"/a", { type:"sync", pid:S.pid });
+      }
+      S.lastSeq = msg.state.seq || S.lastSeq;
       S.state=msg.state; S.stateAt=Date.now();
       S.screen=S.state.phase==="lobby"?"lobby":S.screen;
       if(S.state.phase==="lobby"){ S.myCall=null; }   // 回大厅清掉上一局的点名卡
