@@ -398,7 +398,7 @@ function viewFor(pid){
     players:R.players.map(function(p){ return { pid:p.pid, name:p.name }; }),
     you: byPid(pid) ? { pid:pid, name:byPid(pid).name,
       isHost:(R.players[0] && R.players[0].pid === pid) } : null,
-    kicker: (R.qi+1) + " / " + R.qs.length,
+    kicker: Math.min(R.qi+1, R.qs.length) + " / " + R.qs.length,
     q: q ? { text:q[0], opts:q[1] } : null,
     myAnswer: (R.answers[pid] === undefined ? null : R.answers[pid]),
     answeredN: answered, totalN: R.players.length,
@@ -461,13 +461,22 @@ function beat(){ if(S.mq && S.code) S.mq.publish(ph(S.code)+"/h",
   if(!S.isHost && !S.state) requestJoin(); }
 function requestJoin(){ if(S.mq && S.mq.connected) S.mq.publish(ph(S.code)+"/a",
   { type:"join", pid:S.pid, name:S.name }); }
+function shouldClaim(){
+  if(!S.readyAt) return false;
+  const waited = Date.now() - S.readyAt;
+  if(waited < 5000) return false;                    // 连上并订阅完 5 秒内不自封
+  if(waited > 9000) return true;                     // 硬兜底：9 秒后无条件自封，杜绝全房死等
+  if(S.claimAfter && Date.now() < S.claimAfter) return false;
+  const others = Object.keys(S.pending || {}).filter(function(p){ return p !== S.pid; });
+  if(others.length) return others.every(function(p){ return S.pid < p; });  // pid 最小优先
+  return true;
+}
 function startClaim(){
   if(S.claimTimer) return;
   S.claimTimer = setInterval(function(){
     if(S.isHost || S.hostSeen) return;
-    if(S.readyAt && Date.now() - S.readyAt > 5000 &&
-       (!S.claimAfter || Date.now() >= S.claimAfter)) claimHost();
-  }, 500);
+    if(shouldClaim()) claimHost();
+  }, 400);
 }
 function claimHost(){
   if(S.isHost) return;
@@ -491,8 +500,9 @@ function startHeal(){
 function onMsg(topic, msg){
   if(!msg || !msg.type) return;
   // 别人先到：把自封时间往后推 2 秒，避免两台同时自封
-  if(msg.pid && msg.pid !== S.pid && (msg.type === "join" || msg.type === "hello")){
-    S.claimAfter = Date.now() + 2000;
+  // 只在别人 join 时顺延 800ms；心跳 hello 不参与（否则永远顶在“现在+2 秒”）
+  if(msg.pid && msg.pid !== S.pid && msg.type === "join"){
+    S.claimAfter = Math.max(S.claimAfter || 0, Date.now() + 800);
   }
   // 房主还没确立时的 join 先收着（QoS0 会丢，不能指望发一次就到）
   if(!S.isHost && msg.type === "join" && msg.pid && msg.pid !== S.pid){
