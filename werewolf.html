@@ -248,8 +248,7 @@ function viewFor(pid){
     players:ROOM.players.map(p=>({pid:p.pid,name:p.name,alive:p.alive,ready:p.ready,
       ...(ROOM.phase==='gameover'?{role:p.role}:{})})),
     log:ROOM.log.slice(-12), winner:ROOM.winner, dead:ROOM.dead, lynch:ROOM.lynch,
-    deadline: ROOM.deadline||0, serverNow: Date.now(),
-    seq: (R.seq = (R.seq || 0) + 1), capacity: ROOM.capacity,
+    deadline: ROOM.deadline||0, serverNow: Date.now(), seq: (S.seq||0), capacity: ROOM.capacity,
     role_catalog:ROLES, presets:PRESETS, you:null};
   if(!me) return v;
   v.you = {pid:me.pid, name:me.name, role:me.role, alive:me.alive,
@@ -554,6 +553,10 @@ function onMsg(topic, msg){
   // 玩家：接收自己的状态
   if(topic === topicPlayer(S.code, S.pid)){
     if(msg.type === "state"){
+      if(msg.state.seq && S.lastSeq && msg.state.seq > S.lastSeq + 1){
+        if(S.mq) S.mq.publish(topicAction(S.code), { type:"sync", pid:S.pid });
+      }
+      S.lastSeq = msg.state.seq || S.lastSeq;
       S.state = msg.state; S.joined = true; S.lastStateAt = Date.now();
       if(msg.state.host){
         S.hostPid = msg.state.host;
@@ -665,16 +668,23 @@ function startHeal(){
 
 function broadcast(){
   if(!S.isHost) return;
-  // 阶段一变就补一包：QoS0 丢一包很常见，同一份快照 220ms 后再发一次
-  R.seq = (R.seq || 0) + 1;
-  const __phaseNow = R.phase;
-  const __phaseChanged = (R._lastPhase !== undefined && R._lastPhase !== __phaseNow);
-  R._lastPhase = __phaseNow;
+  S.seq = (S.seq || 0) + 1;
+  const __phaseChanged = (S._lastPhase !== undefined && S._lastPhase !== S.phase);
+  S._lastPhase = S.phase;
   ROOM.code = S.code;
   // 先让自动推进把 deadline 设好，再发状态，否则客户端看不到倒计时
   try{ autoPilot(); }catch(e){}
+  const __snap = {};
+  ROOM.players.forEach(p=>{ __snap[p.pid] = viewFor(p.pid); });
+  const __send = function(){
+    ROOM.players.forEach(p=>{
+      S.mq.publish(topicPlayer(S.code, p.pid), {type:"state", state:__snap[p.pid]});
+    });
+  };
+  __send();
+  // 阶段变化再补一包：同一份快照 220ms 后重发，抵消 QoS0 丢包
+  if(__phaseChanged) setTimeout(__send, 220);
   ROOM.players.forEach(p=>{
-    S.mq.publish(topicPlayer(S.code, p.pid), {type:"state", state:viewFor(p.pid)});
   });
   const me = viewFor(S.pid);
   S.state = me; S.joined = true;
