@@ -1042,8 +1042,7 @@ function viewFor(pid){
   const role = roleOf(pid);
   const base = {
     code:R.code, phase:R.phase, filter:R.filter, paused:R.paused,
-    timeline: R.timeline, serverNow: now(),
-    seq: (R.seq = (R.seq || 0) + 1),
+    timeline: R.timeline, serverNow: now(), seq: R.seq || 0,
     script: R.script ? metaOf(R.script) : null,
     lib: SCRIPT_LIB.map(metaOf),
     narration: R.script ? (NARRATION[R.script.id] || { open: R.script.brief }) : null,
@@ -1099,15 +1098,20 @@ function viewFor(pid){
 }
 function broadcast(){
   if(!S.isHost) return;
-  // 阶段一变就补一包：QoS0 丢一包很常见，同一份快照 220ms 后再发一次
   R.seq = (R.seq || 0) + 1;
-  const __phaseNow = R.phase;
-  const __phaseChanged = (R._lastPhase !== undefined && R._lastPhase !== __phaseNow);
-  R._lastPhase = __phaseNow;
+  const __phaseChanged = (R._lastPhase !== undefined && R._lastPhase !== R.phase);
+  R._lastPhase = R.phase;
   if(R.phase === "reveal") recordPlay();
-  R.players.forEach(function(p){
-    S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: viewFor(p.pid) });
-  });
+  // 同一份快照：阶段变化时 220ms 后再发一次，抵消 QoS0 丢包
+  const __snap = {};
+  R.players.forEach(function(p){ __snap[p.pid] = viewFor(p.pid); });
+  const __send = function(){
+    R.players.forEach(function(p){
+      S.mq.publish(ph(R.code)+"/p/"+p.pid, { type:"state", state: __snap[p.pid] });
+    });
+  };
+  __send();
+  if(__phaseChanged) setTimeout(__send, 220);
   S.state = viewFor(S.pid); S.lastStateAt = Date.now(); S.offs = 0;
   render();
 }
@@ -1192,6 +1196,7 @@ function onReady(){
   S.readyAt = Date.now();
   S.claimAfter = 0;
   startClaim(); startHeal(); requestJoin();
+  setInterval(function(){ if(S.isHost) broadcast(); }, 1600);
   requestWakeLock();
 }
 function beat(){ if(S.mq && S.code) S.mq.publish(ph(S.code)+"/h",
@@ -1291,6 +1296,10 @@ function onMsg(topic, msg){
     if(msg.type === "state"){
       if(msg.state.phase === "read" && S.prevPhase !== "read"){ S.page = 0; }
       S.prevPhase = msg.state.phase;
+      if(msg.state.seq && S.lastSeq && msg.state.seq > S.lastSeq + 1){
+        if(S.mq) S.mq.publish(ph(S.code)+"/a", { type:"sync", pid:S.pid });
+      }
+      S.lastSeq = msg.state.seq || S.lastSeq;
       S.state = msg.state; S.lastStateAt = Date.now();
       S.offs = (msg.state.serverNow||Date.now()) - Date.now();
       render();
