@@ -406,7 +406,7 @@ function viewFor(pid){
     lone: R.lone || [], loneRoast: R.loneRoast || "", opts: R.opts,
     report: (R.phase === "gameover") ? buildMatchReport() : null,
     bankMode: R.bankMode, customCount: QBANK.custom.length,
-    deadline: R.deadline, serverNow: Date.now()
+    deadline: R.deadline, serverNow: Date.now(), seq: R.seq || 0
   };
 }
 /* ---- 广播节流 ---- */
@@ -419,8 +419,11 @@ function stateKey(st){
 }
 function broadcast(force){
   if(!S.isHost) return;
+  R.seq = (R.seq || 0) + 1;
+  const __phaseChanged = (R._lastPhase !== undefined && R._lastPhase !== R.phase);
+  R._lastPhase = R.phase;
   const t = Date.now();
-  const full = !!force || (t - BCAST.lastFull > 5000);
+  const full = !!force || (t - BCAST.lastFull > 1600);
   R.players.forEach(function(p){
     const st = viewFor(p.pid);
     const key = stateKey(st);
@@ -537,7 +540,12 @@ function onMsg(topic, msg){
     return;
   }
   if(topic === ph(S.code)+"/p/"+S.pid){
-    if(msg.type === "state"){ S.state = msg.state; S.stateAt = Date.now(); S.lastStateAt = Date.now(); turnTick(S.state); render(); }
+    if(msg.type === "state"){
+      if(msg.state.seq && S.lastSeq && msg.state.seq > S.lastSeq + 1){
+        if(S.mq) S.mq.publish(ph(S.code)+"/a", { type:"sync", pid:S.pid });
+      }
+      S.lastSeq = msg.state.seq || S.lastSeq;
+      S.state = msg.state; S.stateAt = Date.now(); S.lastStateAt = Date.now(); turnTick(S.state); render(); }
     if(msg.type === "err"){ S.err = msg.text; render(); setTimeout(function(){ S.err=""; render(); }, 2200); }
   }
 }
