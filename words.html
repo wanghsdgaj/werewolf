@@ -63,7 +63,7 @@
 <body>
 <div id="app">
   <div class="top">
-    <div>第 <b id="dayTxt">1</b> / 8 天 · <span id="modeTxt">新词</span></div>
+    <div><span id="dateTxt">12/5</span> · 第 <b id="dayTxt">1</b> / 8 天 · <span id="modeTxt">新词</span></div>
     <div id="cntTxt">0 / 0</div>
   </div>
   <div class="days" id="days"></div>
@@ -147,18 +147,31 @@ function drawDays(){
     b.className = "chip" + (d === ST.day ? " on" : "");
     const batch = batchOf(d);
     const done = (ST.idx[d] || 0) >= batch.length && batch.length > 0;
-    b.textContent = (d <= NEW_DAYS ? "D" + d : "复习" + (d - NEW_DAYS)) + (done ? " ✓" : "");
+    const dObj = new Date(2026, 11, 4 + d);           // 12/5 起步
+    const md = (dObj.getMonth() + 1) + "/" + dObj.getDate();
+    b.textContent = md + (d <= NEW_DAYS ? "" : " 复习") + (done ? " ✓" : "");
     b.onclick = () => { ST.day = d; ST.revealed = false; save(); render(); };
     box.appendChild(b);
   }
 }
 
+function dateOf(day){
+  const d = new Date(2026, 11, 4 + day);              // D1 = 2026-12-05
+  return (d.getMonth() + 1) + "/" + d.getDate();
+}
+function todayDay(){
+  const now = new Date();
+  const start = new Date(2026, 11, 5);
+  const diff = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - start) / 86400000);
+  return Math.max(1, Math.min(8, diff + 1));
+}
 function render(){
   const batch = curBatch();
   const i = curIndex();
   const item = batch[i];
   drawDays();
 
+  $("dateTxt").textContent = dateOf(ST.day);
   $("dayTxt").textContent = ST.day;
   $("modeTxt").textContent = ST.day <= NEW_DAYS ? "新词" : "复习生词";
   $("cntTxt").textContent = (batch.length ? Math.min(i + 1, batch.length) : 0) + " / " + batch.length;
@@ -239,6 +252,11 @@ document.addEventListener("keydown", function(e){
   if(e.key === "2"){ reveal(); mark(1); }
 });
 
+if(!ST._inited){
+  ST._inited = 1;
+  ST.day = todayDay();
+  save();
+}
 render();
 </script>
 </body>
