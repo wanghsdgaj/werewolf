@@ -82,7 +82,7 @@
 <div id="app">
   <div class="top">
     <div><span id="dateTxt">12/5</span> · 第 <b id="dayTxt">1</b> / 8 天 · <span id="modeTxt">新词</span></div>
-    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v7</span></div>
+    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v8</span></div>
   </div>
   <div class="days" id="days"></div>
   <div class="bar"><i id="bar"></i></div>
@@ -94,7 +94,7 @@
   </div>
 
   <div class="btns" id="btns">
-    <button class="btn no" id="bNo" onclick="mark(0)">不认识</button>
+    <button class="btn no" id="bNo" onclick="mark(0)">不认识 ✎</button>
     <button class="btn ok" id="bOk" onclick="mark(1)">认识</button>
   </div>
   <div class="btns" id="navBtns" style="display:none">
@@ -172,7 +172,9 @@ function reviewSplit(){
   return out;
 }
 const LISTEN_DAY = 9;
+const SLASH_DAY = 10;          // 只刷"画了斜线"的（= 点过不认识的）
 function batchOf(day){
+  if(day === SLASH_DAY) return unknownList();
   if(day === LISTEN_DAY) return ST.listen || [];
   if(day <= NEW_DAYS) return newSplit()[day - 1] || [];
   return reviewSplit()[day - NEW_DAYS - 1] || [];
@@ -189,13 +191,14 @@ function drawDays(){
   const box = $("days");
   box.innerHTML = "";
   const unknown = Object.keys(ST.unknown).length;
-  for(let d = 1; d <= 9; d++){
+  for(let d = 1; d <= 10; d++){
     const b = document.createElement("div");
     b.className = "chip" + (d === ST.day ? " on" : "");
     const batch = batchOf(d);
     const done = (ST.idx[d] || 0) >= batch.length && batch.length > 0;
     let md;
-    if(d === LISTEN_DAY){ md = "听力"; }
+    if(d === SLASH_DAY){ md = "斜线"; }
+    else if(d === LISTEN_DAY){ md = "听力"; }
     else { const dObj = new Date(2026, 11, 4 + d); md = (dObj.getMonth() + 1) + "/" + dObj.getDate(); }
     b.textContent = md + (d <= NEW_DAYS || d === LISTEN_DAY ? "" : " 复习") + (done ? " ✓" : "");
     b.onclick = () => { ST.day = d; ST.revealed = false; save(); render(); };
@@ -204,6 +207,7 @@ function drawDays(){
 }
 
 function dateOf(day){
+  if(day === SLASH_DAY) return "只有不认识的";
   if(day === LISTEN_DAY) return "听力生词";
   const d = new Date(2026, 11, 4 + day);              // D1 = 2026-12-05
   return (d.getMonth() + 1) + "/" + d.getDate();
@@ -222,7 +226,8 @@ function render(){
 
   $("dateTxt").textContent = dateOf(ST.day);
   $("dayTxt").textContent = ST.day;
-  $("modeTxt").textContent = ST.day === LISTEN_DAY ? "听力生词" : (ST.day <= NEW_DAYS ? "新词" : "复习生词");
+  $("modeTxt").textContent = ST.day === SLASH_DAY ? "只刷斜线"
+    : (ST.day === LISTEN_DAY ? "听力生词" : (ST.day <= NEW_DAYS ? "新词" : "复习生词"));
   $("cntTxt").textContent = (batch.length ? Math.min(i + 1, batch.length) : 0) + " / " + batch.length;
   $("bar").style.width = batch.length ? (i / batch.length * 100) + "%" : "0%";
 
@@ -233,7 +238,9 @@ function render(){
   if(finished){
     $("w").className = "big";
     $("w").textContent = batch.length ? "今天这一批过完了"
-      : (ST.day === LISTEN_DAY ? "点右下角 ＋ 加一个" : "这批是空的");
+      : (ST.day === LISTEN_DAY ? "点右下角 ＋ 加一个"
+         : ST.day === SLASH_DAY ? "还没有斜线，先去 D1 点「不认识」"
+         : "这批是空的");
     $("m").textContent = batch.length ? "认识 " + batch.filter(x => ST.known[keyOf(x)]).length + " 个 · 不认识 " + batch.filter(x => ST.unknown[keyOf(x)]).length + " 个" : "";
     $("tapHint").textContent = "";
     return;
@@ -249,7 +256,8 @@ function render(){
   $("tapHint").textContent = ST.revealed ? "" : "点卡片看意思";
   $("bNo").disabled = !ST.revealed;
   $("bOk").disabled = !ST.revealed;
-  $("hint").textContent = "不认识 " + Object.keys(ST.unknown).length + " 个 · 认识 " + Object.keys(ST.known).length + " 个";
+  $("hint").textContent = "不认识（斜线）" + Object.keys(ST.unknown).length +
+    " 个 · 认识 " + Object.keys(ST.known).length + " 个";
 }
 
 function reveal(){
