@@ -51,6 +51,21 @@
   .btn:disabled{opacity:.35;}
   .hint{text-align:center;font-size:11.5px;color:#5d6c7d;margin-top:8px;height:14px;}
 
+  /* 添加表单 */
+  #addBtn{position:fixed;right:14px;bottom:calc(96px + env(safe-area-inset-bottom));
+    width:46px;height:46px;border-radius:50%;background:var(--gold);color:#0b0f14;
+    font-size:26px;font-weight:700;line-height:46px;text-align:center;z-index:20;
+    box-shadow:0 8px 20px rgba(240,180,41,.28);}
+  #add{position:fixed;inset:0;background:rgba(6,9,13,.96);z-index:60;display:none;
+    flex-direction:column;justify-content:center;padding:0 20px;}
+  #add.on{display:flex;}
+  #add h3{font-size:15px;margin:0 0 12px;text-align:center;color:var(--gold);}
+  #add input,#add textarea{width:100%;margin-bottom:9px;padding:12px;border-radius:10px;
+    border:1px solid var(--line);background:#121820;color:var(--txt);font-size:15px;
+    font-family:inherit;}
+  #add textarea{height:66px;resize:none;font-size:13.5px;}
+  #add .btns{margin-top:4px;}
+
   /* 生词本 */
   #book{position:fixed;inset:0;background:rgba(6,9,13,.97);z-index:50;display:none;
     flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) 14px calc(10px + env(safe-area-inset-bottom));}
@@ -67,7 +82,7 @@
 <div id="app">
   <div class="top">
     <div><span id="dateTxt">12/5</span> · 第 <b id="dayTxt">1</b> / 8 天 · <span id="modeTxt">新词</span></div>
-    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v3</span></div>
+    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v4</span></div>
   </div>
   <div class="days" id="days"></div>
   <div class="bar"><i id="bar"></i></div>
@@ -89,6 +104,19 @@
   <div class="hint" id="hint"></div>
 </div>
 
+<button id="addBtn" onclick="openAdd()">＋</button>
+
+<div id="add">
+  <h3>加一个听力生词</h3>
+  <input id="inW" placeholder="单词，比如 colleague" autocomplete="off" autocapitalize="off">
+  <input id="inM" placeholder="释义，比如 同事" autocomplete="off">
+  <textarea id="inE" placeholder="原句（可选，但强烈建议写一句）"></textarea>
+  <div class="btns">
+    <button class="btn ghost" onclick="closeAdd()">取消</button>
+    <button class="btn" style="background:var(--gold);color:#0b0f14" onclick="saveAdd()">保存</button>
+  </div>
+</div>
+
 <div id="book">
   <h2>生词本 · <span id="bookN">0</span> 个</h2>
   <div id="bookList"></div>
@@ -102,7 +130,7 @@ const WORDS = [{"w":"adapt","m":"适应；改编","p":"v. / adj."},{"w":"account
 const KEY = "cet4_sprint8_v1";
 
 /* ---------- 状态 ---------- */
-let ST = { day: 1, idx: {}, known: {}, unknown: {}, revealed: false };
+let ST = { day: 1, idx: {}, known: {}, unknown: {}, revealed: false, listen: [] };
 try{
   const raw = localStorage.getItem(KEY);
   if(raw) ST = Object.assign(ST, JSON.parse(raw));
@@ -119,8 +147,11 @@ function newSplit(){
   for(let i = 0; i < NEW_DAYS; i++) out.push(WORDS.slice(i*per, (i+1)*per));
   return out;
 }
+function allWords(){
+  return WORDS.concat(ST.listen || []);
+}
 function unknownList(){
-  return WORDS.filter(x => ST.unknown[keyOf(x)]);
+  return allWords().filter(x => ST.unknown[keyOf(x)]);
 }
 function reviewSplit(){
   const un = unknownList();
@@ -130,7 +161,9 @@ function reviewSplit(){
   for(let i = 0; i < 4; i++) out.push(src.slice(i*per, (i+1)*per));
   return out;
 }
+const LISTEN_DAY = 9;
 function batchOf(day){
+  if(day === LISTEN_DAY) return ST.listen || [];
   if(day <= NEW_DAYS) return newSplit()[day - 1] || [];
   return reviewSplit()[day - NEW_DAYS - 1] || [];
 }
@@ -146,20 +179,22 @@ function drawDays(){
   const box = $("days");
   box.innerHTML = "";
   const unknown = Object.keys(ST.unknown).length;
-  for(let d = 1; d <= 8; d++){
+  for(let d = 1; d <= 9; d++){
     const b = document.createElement("div");
     b.className = "chip" + (d === ST.day ? " on" : "");
     const batch = batchOf(d);
     const done = (ST.idx[d] || 0) >= batch.length && batch.length > 0;
-    const dObj = new Date(2026, 11, 4 + d);           // 12/5 起步
-    const md = (dObj.getMonth() + 1) + "/" + dObj.getDate();
-    b.textContent = md + (d <= NEW_DAYS ? "" : " 复习") + (done ? " ✓" : "");
+    let md;
+    if(d === LISTEN_DAY){ md = "听力"; }
+    else { const dObj = new Date(2026, 11, 4 + d); md = (dObj.getMonth() + 1) + "/" + dObj.getDate(); }
+    b.textContent = md + (d <= NEW_DAYS || d === LISTEN_DAY ? "" : " 复习") + (done ? " ✓" : "");
     b.onclick = () => { ST.day = d; ST.revealed = false; save(); render(); };
     box.appendChild(b);
   }
 }
 
 function dateOf(day){
+  if(day === LISTEN_DAY) return "听力生词";
   const d = new Date(2026, 11, 4 + day);              // D1 = 2026-12-05
   return (d.getMonth() + 1) + "/" + d.getDate();
 }
@@ -177,7 +212,7 @@ function render(){
 
   $("dateTxt").textContent = dateOf(ST.day);
   $("dayTxt").textContent = ST.day;
-  $("modeTxt").textContent = ST.day <= NEW_DAYS ? "新词" : "复习生词";
+  $("modeTxt").textContent = ST.day === LISTEN_DAY ? "听力生词" : (ST.day <= NEW_DAYS ? "新词" : "复习生词");
   $("cntTxt").textContent = (batch.length ? Math.min(i + 1, batch.length) : 0) + " / " + batch.length;
   $("bar").style.width = batch.length ? (i / batch.length * 100) + "%" : "0%";
 
@@ -187,7 +222,8 @@ function render(){
 
   if(finished){
     $("w").className = "big";
-    $("w").textContent = batch.length ? "今天这一批过完了" : "这批是空的";
+    $("w").textContent = batch.length ? "今天这一批过完了"
+      : (ST.day === LISTEN_DAY ? "点右下角 ＋ 加一个" : "这批是空的");
     $("m").textContent = batch.length ? "认识 " + batch.filter(x => ST.known[keyOf(x)]).length + " 个 · 不认识 " + batch.filter(x => ST.unknown[keyOf(x)]).length + " 个" : "";
     $("tapHint").textContent = "";
     return;
@@ -196,7 +232,8 @@ function render(){
   $("w").className = "word";
   $("w").textContent = item.w;
   $("m").innerHTML = ST.revealed
-    ? ((item.p ? '<span class="ptag">' + esc(item.p) + '</span>' : '') + esc(item.m))
+    ? ((item.p ? '<span class="ptag">' + esc(item.p) + '</span>' : '') + esc(item.m) +
+       (item.e ? '<div style="margin-top:12px;font-size:13.5px;color:#8494a6;line-height:1.6">' + esc(item.e) + '</div>' : ''))
     : "点一下看意思";
   $("m").className = "pos" + (ST.revealed ? " on" : "");
   $("tapHint").textContent = ST.revealed ? "" : "点卡片看意思";
@@ -232,6 +269,33 @@ function nextDay(){
   ST.revealed = false;
   save();
   render();
+}
+
+/* ---------- 加听力生词 ---------- */
+function openAdd(){
+  $("inW").value = ""; $("inM").value = ""; $("inE").value = "";
+  $("add").classList.add("on");
+  setTimeout(function(){ $("inW").focus(); }, 60);
+}
+function closeAdd(){ $("add").classList.remove("on"); }
+function saveAdd(){
+  const w = ($("inW").value || "").trim();
+  const m = ($("inM").value || "").trim();
+  const e = ($("inE").value || "").trim();
+  if(!w || !m){ $("hint").textContent = "单词和释义都得填"; return; }
+  ST.listen = ST.listen || [];
+  if(ST.listen.some(function(x){ return x.w.toLowerCase() === w.toLowerCase(); })){
+    $("hint").textContent = "这个词已经加过了";
+    closeAdd(); render(); return;
+  }
+  ST.listen.push({ w: w, m: m, e: e, p: "" });
+  ST.idx[LISTEN_DAY] = 0;
+  ST.day = LISTEN_DAY;
+  ST.revealed = false;
+  save();
+  closeAdd();
+  render();
+  $("hint").textContent = "已加入听力生词";
 }
 
 /* ---------- 生词本 ---------- */
