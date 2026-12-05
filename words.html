@@ -82,7 +82,7 @@
 <div id="app">
   <div class="top">
     <div><span id="dateTxt">12/5</span> · 第 <b id="dayTxt">1</b> / 8 天 · <span id="modeTxt">新词</span></div>
-    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v4</span></div>
+    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v5</span></div>
   </div>
   <div class="days" id="days"></div>
   <div class="bar"><i id="bar"></i></div>
@@ -114,6 +114,16 @@
   <div class="btns">
     <button class="btn ghost" onclick="closeAdd()">取消</button>
     <button class="btn" style="background:var(--gold);color:#0b0f14" onclick="saveAdd()">保存</button>
+  </div>
+  <div class="btns" style="margin-top:8px">
+    <button class="btn ghost" onclick="toggleBulk()">批量导入</button>
+  </div>
+  <div id="bulk" style="display:none;margin-top:10px">
+    <textarea id="inBulk" placeholder="每行一个，格式：单词 | 中文 | 例句（中文可空，回头补）" style="height:120px"></textarea>
+    <div class="btns">
+      <button class="btn ghost" onclick="toggleBulk()">收起</button>
+      <button class="btn" style="background:var(--gold);color:#0b0f14" onclick="importBulk()">导入</button>
+    </div>
   </div>
 </div>
 
@@ -296,6 +306,33 @@ function saveAdd(){
   closeAdd();
   render();
   $("hint").textContent = "已加入听力生词";
+}
+
+function toggleBulk(){
+  const b = $("bulk");
+  b.style.display = (b.style.display === "none" ? "block" : "none");
+  if(b.style.display === "block") setTimeout(function(){ $("inBulk").focus(); }, 60);
+}
+function importBulk(){
+  const raw = ($("inBulk").value || "").trim();
+  if(!raw){ $("hint").textContent = "先贴点东西进来"; return; }
+  const lines = raw.split(/?
+/);
+  ST.listen = ST.listen || [];
+  let added = 0, skipped = 0;
+  lines.forEach(function(line){
+    const t = line.trim();
+    if(!t) return;
+    const parts = t.split("|").map(function(x){ return x.trim(); });
+    const w = parts[0];
+    if(!w) return;
+    if(ST.listen.some(function(x){ return x.w.toLowerCase() === w.toLowerCase(); })){ skipped++; return; }
+    ST.listen.push({ w: w, m: parts[1] || "（待补中文）", e: parts[2] || "", p: "" });
+    added++;
+  });
+  ST.day = LISTEN_DAY; ST.revealed = false;
+  save(); closeAdd(); render();
+  $("hint").textContent = "导入 " + added + " 个" + (skipped ? "，跳过重复 " + skipped : "");
 }
 
 /* ---------- 生词本 ---------- */
