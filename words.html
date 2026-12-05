@@ -82,7 +82,7 @@
 <div id="app">
   <div class="top">
     <div><span id="dateTxt">12/5</span> · 第 <b id="dayTxt">1</b> / 8 天 · <span id="modeTxt">新词</span></div>
-    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v8</span></div>
+    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v10</span></div>
   </div>
   <div class="days" id="days"></div>
   <div class="bar"><i id="bar"></i></div>
@@ -140,7 +140,14 @@ const WORDS = [{"w":"adapt","m":"适应；改编","p":"v. / adj."},{"w":"account
 const KEY = "cet4_sprint8_v1";
 
 /* ---------- 状态 ---------- */
-let ST = { day: 1, idx: {}, known: {}, unknown: {}, revealed: false, listen: [] };
+let ST = {
+  day: 1, idx: {}, known: {}, unknown: {}, revealed: false, listen: [],
+  daySlash: {},      // { 天序号: [单词key] } —— 当天画了斜线的
+  slashSeen: {},     // { key: 在当日斜线里又被判"不认识"的次数 }
+  gold: {},          // 升级进"总复习"的
+  daySnap: {},       // 当日斜线快照
+  totalSnap: null    // 总复习快照
+};
 try{
   const raw = localStorage.getItem(KEY);
   if(raw) ST = Object.assign(ST, JSON.parse(raw));
@@ -172,9 +179,45 @@ function reviewSplit(){
   return out;
 }
 const LISTEN_DAY = 9;
-const SLASH_DAY = 10;          // 只刷"画了斜线"的（= 点过不认识的）
+const TOTAL_DAY = 10;          // 总复习
+const DAY_SLASH_BASE = 100;    // 101..108 = 每天的"斜线"档
+
+function isDaySlash(d){ return d > DAY_SLASH_BASE && d <= DAY_SLASH_BASE + 8; }
+function slashDayOf(d){ return d - DAY_SLASH_BASE; }
+
+function wordByKey(k){
+  const all = allWords();
+  for(let i = 0; i < all.length; i++) if(keyOf(all[i]) === k) return all[i];
+  return null;
+}
+function daySlashList(d){
+  const keys = ST.daySlash[slashDayOf(d)] || [];
+  return keys.map(wordByKey).filter(Boolean);
+}
+function totalReviewList(){
+  // 总复习 = 已经升级进来的 + 所有还没解决的（升级的排前面）
+  const seen = {}, out = [];
+  allWords().forEach(function(x){
+    const k = keyOf(x);
+    if(ST.gold[k] || ST.unknown[k]){
+      if(!seen[k]){ seen[k] = 1; out.push(x); }
+    }
+  });
+  out.sort(function(a, b){
+    const ga = ST.gold[keyOf(a)] ? 1 : 0, gb = ST.gold[keyOf(b)] ? 1 : 0;
+    return gb - ga;
+  });
+  return out;
+}
 function batchOf(day){
-  if(day === SLASH_DAY) return unknownList();
+  if(day === TOTAL_DAY){
+    if(!ST.totalSnap) ST.totalSnap = totalReviewList();
+    return ST.totalSnap;
+  }
+  if(isDaySlash(day)){
+    if(!ST.daySnap[day]) ST.daySnap[day] = daySlashList(day);
+    return ST.daySnap[day];
+  }
   if(day === LISTEN_DAY) return ST.listen || [];
   if(day <= NEW_DAYS) return newSplit()[day - 1] || [];
   return reviewSplit()[day - NEW_DAYS - 1] || [];
@@ -191,26 +234,41 @@ function drawDays(){
   const box = $("days");
   box.innerHTML = "";
   const unknown = Object.keys(ST.unknown).length;
-  for(let d = 1; d <= 10; d++){
+  const seq = [];
+  for(let d = 1; d <= 8; d++){
+    seq.push({ id: d, label: dateLabel(d) });
+    const n = (ST.daySlash[d] || []).length;
+    seq.push({ id: DAY_SLASH_BASE + d, label: "斜" + (n ? n : "") });
+  }
+  seq.push({ id: LISTEN_DAY, label: "听力" });
+  seq.push({ id: TOTAL_DAY, label: "总复习" });
+
+  seq.forEach(function(item){
+    const d = item.id;
     const b = document.createElement("div");
     b.className = "chip" + (d === ST.day ? " on" : "");
     const batch = batchOf(d);
     const done = (ST.idx[d] || 0) >= batch.length && batch.length > 0;
-    let md;
-    if(d === SLASH_DAY){ md = "斜线"; }
-    else if(d === LISTEN_DAY){ md = "听力"; }
-    else { const dObj = new Date(2026, 11, 4 + d); md = (dObj.getMonth() + 1) + "/" + dObj.getDate(); }
-    b.textContent = md + (d <= NEW_DAYS || d === LISTEN_DAY ? "" : " 复习") + (done ? " ✓" : "");
-    b.onclick = () => { ST.day = d; ST.revealed = false; save(); render(); };
+    b.textContent = item.label + (done ? " ✓" : "");
+    b.onclick = function(){
+      // 进入某一档时重拍快照
+      if(isDaySlash(d)) ST.daySnap[d] = null;
+      if(d === TOTAL_DAY) ST.totalSnap = null;
+      ST.day = d; ST.revealed = false; save(); render();
+    };
     box.appendChild(b);
-  }
+  });
 }
 
-function dateOf(day){
-  if(day === SLASH_DAY) return "只有不认识的";
-  if(day === LISTEN_DAY) return "听力生词";
+function dateLabel(day){
   const d = new Date(2026, 11, 4 + day);              // D1 = 2026-12-05
-  return (d.getMonth() + 1) + "/" + d.getDate();
+  return (d.getMonth() + 1) + "/" + d.getDate() + (day > NEW_DAYS ? "复" : "");
+}
+function dateOf(day){
+  if(day === TOTAL_DAY) return "总复习";
+  if(isDaySlash(day)) return "当日斜线";
+  if(day === LISTEN_DAY) return "听力生词";
+  return dateLabel(day);
 }
 function todayDay(){
   const now = new Date();
@@ -226,7 +284,9 @@ function render(){
 
   $("dateTxt").textContent = dateOf(ST.day);
   $("dayTxt").textContent = ST.day;
-  $("modeTxt").textContent = ST.day === SLASH_DAY ? "只刷斜线"
+  $("modeTxt").textContent =
+    ST.day === TOTAL_DAY ? "总复习（二次不会的）"
+    : isDaySlash(ST.day) ? ("当天斜线 · 第 " + slashDayOf(ST.day) + " 天")
     : (ST.day === LISTEN_DAY ? "听力生词" : (ST.day <= NEW_DAYS ? "新词" : "复习生词"));
   $("cntTxt").textContent = (batch.length ? Math.min(i + 1, batch.length) : 0) + " / " + batch.length;
   $("bar").style.width = batch.length ? (i / batch.length * 100) + "%" : "0%";
@@ -239,7 +299,8 @@ function render(){
     $("w").className = "big";
     $("w").textContent = batch.length ? "今天这一批过完了"
       : (ST.day === LISTEN_DAY ? "点右下角 ＋ 加一个"
-         : ST.day === SLASH_DAY ? "还没有斜线，先去 D1 点「不认识」"
+         : isDaySlash(ST.day) ? "这天还没有斜线"
+         : ST.day === TOTAL_DAY ? "总复习是空的，先去刷当日斜线"
          : "这批是空的");
     $("m").textContent = batch.length ? "认识 " + batch.filter(x => ST.known[keyOf(x)]).length + " 个 · 不认识 " + batch.filter(x => ST.unknown[keyOf(x)]).length + " 个" : "";
     $("tapHint").textContent = "";
@@ -256,8 +317,9 @@ function render(){
   $("tapHint").textContent = ST.revealed ? "" : "点卡片看意思";
   $("bNo").disabled = !ST.revealed;
   $("bOk").disabled = !ST.revealed;
-  $("hint").textContent = "不认识（斜线）" + Object.keys(ST.unknown).length +
-    " 个 · 认识 " + Object.keys(ST.known).length + " 个";
+  $("hint").textContent = "不认识 " + Object.keys(ST.unknown).length +
+    " · 升级总复习 " + Object.keys(ST.gold).length +
+    " · 认识 " + Object.keys(ST.known).length;
 }
 
 function reveal(){
@@ -274,8 +336,32 @@ function mark(known){
   const item = batch[i];
   if(!item) return;
   const k = keyOf(item);
-  if(known){ ST.known[k] = 1; delete ST.unknown[k]; }
-  else { ST.unknown[k] = 1; delete ST.known[k]; }
+  const d = ST.day;
+
+  if(known){
+    ST.known[k] = 1;
+    delete ST.unknown[k];
+    delete ST.gold[k];                       // 会了就从总复习里撤掉
+    // 从所有"当日斜线"里移除
+    Object.keys(ST.daySlash).forEach(function(dd){
+      ST.daySlash[dd] = (ST.daySlash[dd] || []).filter(function(x){ return x !== k; });
+    });
+  } else {
+    ST.unknown[k] = 1;
+    delete ST.known[k];
+
+    if(isDaySlash(d)){
+      // 在"当天斜线"里还不认识：记一次，第二次就升级进总复习
+      ST.slashSeen[k] = (ST.slashSeen[k] || 0) + 1;
+      if(ST.slashSeen[k] >= 2) ST.gold[k] = 1;
+    } else if(d <= 8){
+      // 正常刷词时标"不认识"→ 进当天的斜线
+      ST.daySlash[d] = ST.daySlash[d] || [];
+      if(ST.daySlash[d].indexOf(k) < 0) ST.daySlash[d].push(k);
+    } else if(d === TOTAL_DAY){
+      ST.gold[k] = 1;
+    }
+  }
   ST.idx[ST.day] = i + 1;
   ST.revealed = false;
   save();
@@ -373,6 +459,7 @@ document.addEventListener("keydown", function(e){
 if(!ST._inited){
   ST._inited = 1;
   ST.day = todayDay();
+  ST.slashSnap = null;
   save();
 }
 render();
