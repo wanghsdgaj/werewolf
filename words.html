@@ -82,7 +82,7 @@
 <div id="app">
   <div class="top">
     <div><span id="dateTxt">12/5</span> · 第 <b id="dayTxt">1</b> / 8 天 · <span id="modeTxt">新词</span></div>
-    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v5</span></div>
+    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v6</span></div>
   </div>
   <div class="days" id="days"></div>
   <div class="bar"><i id="bar"></i></div>
@@ -316,8 +316,7 @@ function toggleBulk(){
 function importBulk(){
   const raw = ($("inBulk").value || "").trim();
   if(!raw){ $("hint").textContent = "先贴点东西进来"; return; }
-  const lines = raw.split(/?
-/);
+  const lines = raw.replace(String.fromCharCode(13), "").split(String.fromCharCode(10));
   ST.listen = ST.listen || [];
   let added = 0, skipped = 0;
   lines.forEach(function(line){
