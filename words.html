@@ -82,7 +82,7 @@
 <div id="app">
   <div class="top">
     <div><span id="dateTxt">12/5</span> · 第 <b id="dayTxt">1</b> / 8 天 · <span id="modeTxt">新词</span></div>
-    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v6</span></div>
+    <div><span id="cntTxt">0 / 0</span> <span id="ver" style="color:#5d6c7d">v7</span></div>
   </div>
   <div class="days" id="days"></div>
   <div class="bar"><i id="bar"></i></div>
@@ -284,6 +284,8 @@ function nextDay(){
 /* ---------- 加听力生词 ---------- */
 function openAdd(){
   $("inW").value = ""; $("inM").value = ""; $("inE").value = "";
+  $("inBulk").value = "";
+  $("bulk").style.display = "none";
   $("add").classList.add("on");
   setTimeout(function(){ $("inW").focus(); }, 60);
 }
@@ -330,6 +332,8 @@ function importBulk(){
     added++;
   });
   ST.day = LISTEN_DAY; ST.revealed = false;
+  $("inBulk").value = "";
+  $("bulk").style.display = "none";
   save(); closeAdd(); render();
   $("hint").textContent = "导入 " + added + " 个" + (skipped ? "，跳过重复 " + skipped : "");
 }
